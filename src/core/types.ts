@@ -102,6 +102,7 @@ export interface DateNoteGroup {
 
 export type SelectionTarget =
   | { kind: "all" }
+  | { kind: "workspace" }
   | { kind: "pinned" }
   | { kind: "recent" }
   | { kind: "untagged" }

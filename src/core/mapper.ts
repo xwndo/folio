@@ -507,6 +507,7 @@ export function getNotesForSelection(
 
   switch (selection.kind) {
     case "all":
+    case "workspace":
       scoped = docs;
       break;
     case "pinned":
@@ -584,6 +585,10 @@ export function getGroupedNotesForSelection(
   options: {
     searchQuery: string;
     sortBy: SortOrder;
+    notebooks?: SiyuanNotebook[];
+    navSortBy?: NavSortOrder;
+    hiddenNodeIds?: Set<string>;
+    showHiddenItems?: boolean;
   }
 ): {
   directNotes: DocItem[];
@@ -591,8 +596,190 @@ export function getGroupedNotesForSelection(
   folderNote: DocItem | null;
   totalCount: number;
 } {
-  if (selection.kind !== "notebook" && selection.kind !== "folder") {
+  if (
+    selection.kind !== "workspace" &&
+    selection.kind !== "notebook" &&
+    selection.kind !== "folder"
+  ) {
     return { directNotes: [], groups: [], folderNote: null, totalCount: 0 };
+  }
+
+  const query = options.searchQuery.trim().toLowerCase();
+  const folderCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+
+  function buildNotebookGrouped(
+    notebookId: string,
+    rootParentId: string | null
+  ): { directNotes: DocItem[]; groups: NoteFolderGroup[]; totalCount: number; latestUpdated: string } {
+    const childrenByParent = new Map<string, DocItem[]>();
+    let latestUpdated = "";
+    for (const doc of docs) {
+      if (doc.notebookId !== notebookId) continue;
+      if (doc.updated > latestUpdated) {
+        latestUpdated = doc.updated;
+      }
+      const key = doc.parentDocId ?? "__root__";
+      const list = childrenByParent.get(key);
+      if (list) {
+        list.push(doc);
+      } else {
+        childrenByParent.set(key, [doc]);
+      }
+    }
+
+    function buildGroup(folderDoc: DocItem): NoteFolderGroup | null {
+      const children = childrenByParent.get(folderDoc.id) ?? [];
+      const leafDocs: DocItem[] = [];
+      const subfolderDocs: DocItem[] = [];
+
+      for (const child of children) {
+        if (child.subFileCount > 0 || child.isExplicitFolder) {
+          subfolderDocs.push(child);
+        } else if (matchesDocSearch(child, query)) {
+          leafDocs.push(child);
+        }
+      }
+
+      leafDocs.sort((a, b) => compareDocs(a, b, options.sortBy, true));
+      subfolderDocs.sort((a, b) => folderCollator.compare(a.title, b.title));
+
+      const subgroups: NoteFolderGroup[] = [];
+      let totalNoteCount = leafDocs.length;
+
+      for (const subDoc of subfolderDocs) {
+        const subGroup = buildGroup(subDoc);
+        if (subGroup) {
+          subgroups.push(subGroup);
+          totalNoteCount += subGroup.totalNoteCount;
+        }
+      }
+
+      if (query && totalNoteCount === 0 && !folderDoc.title.toLowerCase().includes(query)) {
+        return null;
+      }
+
+      return {
+        folder: folderDoc,
+        notes: leafDocs,
+        subgroups,
+        totalNoteCount,
+      };
+    }
+
+    const rootChildren = childrenByParent.get(rootParentId ?? "__root__") ?? [];
+    const directNotes: DocItem[] = [];
+    const topSubfolders: DocItem[] = [];
+
+    for (const child of rootChildren) {
+      if (child.subFileCount > 0 || child.isExplicitFolder) {
+        topSubfolders.push(child);
+      } else if (matchesDocSearch(child, query)) {
+        directNotes.push(child);
+      }
+    }
+
+    directNotes.sort((a, b) => compareDocs(a, b, options.sortBy, true));
+    topSubfolders.sort((a, b) => folderCollator.compare(a.title, b.title));
+
+    const groups: NoteFolderGroup[] = [];
+    let totalCount = directNotes.length;
+
+    for (const subDoc of topSubfolders) {
+      const group = buildGroup(subDoc);
+      if (group) {
+        groups.push(group);
+        totalCount += group.totalNoteCount;
+      }
+    }
+
+    return { directNotes, groups, totalCount, latestUpdated };
+  }
+
+  if (selection.kind === "workspace") {
+    const showHidden = options.showHiddenItems ?? true;
+    const hiddenSet = options.hiddenNodeIds;
+    const sourceNotebooks: SiyuanNotebook[] =
+      options.notebooks && options.notebooks.length > 0
+        ? options.notebooks
+        : Array.from(new Set(docs.map((d) => d.notebookId))).map((id, idx) => ({
+            id,
+            name: id,
+            icon: "",
+            sort: idx,
+            closed: false,
+          }));
+
+    const openNotebooks = [...sourceNotebooks]
+      .filter((nb) => !nb.closed && (showHidden || !hiddenSet?.has(`nb:${nb.id}`)))
+      .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+
+    const notebookGroups: Array<{ group: NoteFolderGroup; latestUpdated: string }> = [];
+    let totalCount = 0;
+
+    for (const nb of openNotebooks) {
+      const nbRes = buildNotebookGrouped(nb.id, null);
+      if (nbRes.totalCount === 0 && (!query || !nb.name.toLowerCase().includes(query))) {
+        continue;
+      }
+      const syntheticNbDoc: DocItem = {
+        id: `nb:${nb.id}`,
+        notebookId: nb.id,
+        path: "/",
+        hpath: "/",
+        title: nb.name,
+        parentDocId: null,
+        ancestorIds: [],
+        depth: 0,
+        tags: [],
+        created: "",
+        updated: nbRes.latestUpdated,
+        icon: formatSiyuanIcon(nb.icon),
+        isPinned: false,
+        isExplicitFolder: true,
+        subFileCount: nbRes.directNotes.length + nbRes.groups.length,
+      };
+      notebookGroups.push({
+        group: {
+          folder: syntheticNbDoc,
+          notes: nbRes.directNotes,
+          subgroups: nbRes.groups,
+          totalNoteCount: nbRes.totalCount,
+        },
+        latestUpdated: nbRes.latestUpdated,
+      });
+      totalCount += nbRes.totalCount;
+    }
+
+    const navSortBy = options.navSortBy ?? "custom";
+    if (navSortBy !== "custom") {
+      notebookGroups.sort((a, b) => {
+        switch (navSortBy) {
+          case "name-desc":
+            return folderCollator.compare(b.group.folder.title, a.group.folder.title);
+          case "updated-desc": {
+            const cmp = b.latestUpdated.localeCompare(a.latestUpdated);
+            return cmp !== 0
+              ? cmp
+              : folderCollator.compare(a.group.folder.title, b.group.folder.title);
+          }
+          case "count-desc": {
+            const cmp = b.group.totalNoteCount - a.group.totalNoteCount;
+            return cmp !== 0
+              ? cmp
+              : folderCollator.compare(a.group.folder.title, b.group.folder.title);
+          }
+          case "name-asc":
+            return folderCollator.compare(a.group.folder.title, b.group.folder.title);
+        }
+      });
+    }
+
+    return {
+      directNotes: [],
+      groups: notebookGroups.map((entry) => entry.group),
+      folderNote: null,
+      totalCount,
+    };
   }
 
   const notebookId = selection.notebookId;
@@ -602,86 +789,7 @@ export function getGroupedNotesForSelection(
       ? docs.find((doc) => doc.id === selection.docId) ?? null
       : null;
 
-  const childrenByParent = new Map<string, DocItem[]>();
-  for (const doc of docs) {
-    if (doc.notebookId !== notebookId) continue;
-    const key = doc.parentDocId ?? "__root__";
-    const list = childrenByParent.get(key);
-    if (list) {
-      list.push(doc);
-    } else {
-      childrenByParent.set(key, [doc]);
-    }
-  }
-
-  const query = options.searchQuery.trim().toLowerCase();
-  const folderCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
-
-  function buildGroup(folderDoc: DocItem): NoteFolderGroup | null {
-    const children = childrenByParent.get(folderDoc.id) ?? [];
-    const leafDocs: DocItem[] = [];
-    const subfolderDocs: DocItem[] = [];
-
-    for (const child of children) {
-      if (child.subFileCount > 0 || child.isExplicitFolder) {
-        subfolderDocs.push(child);
-      } else if (matchesDocSearch(child, query)) {
-        leafDocs.push(child);
-      }
-    }
-
-    leafDocs.sort((a, b) => compareDocs(a, b, options.sortBy, true));
-    subfolderDocs.sort((a, b) => folderCollator.compare(a.title, b.title));
-
-    const subgroups: NoteFolderGroup[] = [];
-    let totalNoteCount = leafDocs.length;
-
-    for (const subDoc of subfolderDocs) {
-      const subGroup = buildGroup(subDoc);
-      if (subGroup) {
-        subgroups.push(subGroup);
-        totalNoteCount += subGroup.totalNoteCount;
-      }
-    }
-
-    if (query && totalNoteCount === 0 && !folderDoc.title.toLowerCase().includes(query)) {
-      return null;
-    }
-
-    return {
-      folder: folderDoc,
-      notes: leafDocs,
-      subgroups,
-      totalNoteCount,
-    };
-  }
-
-  const rootChildren = childrenByParent.get(rootParentId ?? "__root__") ?? [];
-  const directNotes: DocItem[] = [];
-  const topSubfolders: DocItem[] = [];
-
-  for (const child of rootChildren) {
-    if (child.subFileCount > 0 || child.isExplicitFolder) {
-      topSubfolders.push(child);
-    } else if (matchesDocSearch(child, query)) {
-      directNotes.push(child);
-    }
-  }
-
-  directNotes.sort((a, b) => compareDocs(a, b, options.sortBy, true));
-  topSubfolders.sort((a, b) => folderCollator.compare(a.title, b.title));
-
-  const groups: NoteFolderGroup[] = [];
-  let totalCount = directNotes.length;
-
-  for (const subDoc of topSubfolders) {
-    const group = buildGroup(subDoc);
-    if (group) {
-      groups.push(group);
-      totalCount += group.totalNoteCount;
-    }
-  }
-
+  const { directNotes, groups, totalCount } = buildNotebookGrouped(notebookId, rootParentId);
   return { directNotes, groups, folderNote, totalCount };
 }
 

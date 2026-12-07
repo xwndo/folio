@@ -14,6 +14,7 @@
   let { store, group, depth = 0 }: Props = $props();
 
   let isDragOver = $state(false);
+  let isNotebookGroup = $derived(group.folder.id.startsWith("nb:"));
   let forceExpanded = $derived(Boolean(store.searchQuery.trim()));
   let isCollapsed = $derived(!forceExpanded && store.isListGroupCollapsed(group.folder.id));
 
@@ -46,6 +47,10 @@
   function handleFocusFolder(event: MouseEvent) {
     event.stopPropagation();
     store.expandNode(`nb:${group.folder.notebookId}`);
+    if (isNotebookGroup) {
+      store.selectTarget({ kind: "notebook", notebookId: group.folder.notebookId });
+      return;
+    }
     for (const ancId of group.folder.ancestorIds) {
       store.expandNode(ancId);
     }
@@ -103,7 +108,7 @@
       payload,
       group.folder.notebookId,
       group.folder.path,
-      group.folder.id
+      isNotebookGroup ? undefined : group.folder.id
     );
   }
 </script>
@@ -136,6 +141,10 @@
     >
       {#if group.folder.icon.type === "emoji"}
         <span class="nn-emoji-icon">{group.folder.icon.value}</span>
+      {:else if isNotebookGroup}
+        <svg viewBox="0 0 16 16" width="13" height="13">
+          <path fill="currentColor" d="M3.5 2A1.5 1.5 0 0 0 2 3.5v9A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 12.5 2h-9ZM5 3.5h7.5v9H5v-9Zm-1.5 0H4v9h-.5a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5Z" />
+        </svg>
       {:else}
         <svg viewBox="0 0 16 16" width="13" height="13">
           <path fill="currentColor" d="M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Z" />
@@ -150,17 +159,19 @@
     <span class="nn-group-count">{group.totalNoteCount}</span>
 
     <span class="nn-group-actions">
-      <button
-        type="button"
-        class="nn-group-action-btn"
-        title={store.t("openFolderNote")}
-        aria-label={store.t("openFolderNote")}
-        onclick={handleOpenFolderNote}
-      >
-        <svg viewBox="0 0 16 16" width="12" height="12">
-          <path fill="currentColor" d="M4 2.5A1.5 1.5 0 0 1 5.5 1h4.879a1.5 1.5 0 0 1 1.06.44l2.122 2.12A1.5 1.5 0 0 1 14 4.622V13.5A1.5 1.5 0 0 1 12.5 15h-7A1.5 1.5 0 0 1 4 13.5v-11ZM5.5 2.5v11h7V5H10a1 1 0 0 1-1-1V2.5H5.5Z" />
-        </svg>
-      </button>
+      {#if !isNotebookGroup}
+        <button
+          type="button"
+          class="nn-group-action-btn"
+          title={store.t("openFolderNote")}
+          aria-label={store.t("openFolderNote")}
+          onclick={handleOpenFolderNote}
+        >
+          <svg viewBox="0 0 16 16" width="12" height="12">
+            <path fill="currentColor" d="M4 2.5A1.5 1.5 0 0 1 5.5 1h4.879a1.5 1.5 0 0 1 1.06.44l2.122 2.12A1.5 1.5 0 0 1 14 4.622V13.5A1.5 1.5 0 0 1 12.5 15h-7A1.5 1.5 0 0 1 4 13.5v-11ZM5.5 2.5v11h7V5H10a1 1 0 0 1-1-1V2.5H5.5Z" />
+          </svg>
+        </button>
+      {/if}
       <button
         type="button"
         class="nn-group-action-btn"

@@ -225,21 +225,29 @@
       <div
         role="button"
         tabindex="0"
-        data-no-swipe
         class="nn-tree-row nn-workspace-row"
+        class:is-selected={store.selection.kind === "workspace"}
+        style="padding-left: {store.isMobile ? 4 : 8}px"
+        aria-pressed={store.selection.kind === "workspace"}
         aria-expanded={!store.workspaceCollapsed}
-        onclick={(e) => {
-          e.stopPropagation();
-          store.toggleWorkspaceCollapsed();
-        }}
+        onclick={() => store.selectTarget({ kind: "workspace" })}
         onkeydown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            store.toggleWorkspaceCollapsed();
+            store.selectTarget({ kind: "workspace" });
           }
         }}
       >
-        <span class="nn-chevron-btn" aria-hidden="true">
+        <button
+          type="button"
+          class="nn-chevron-btn"
+          data-no-swipe
+          aria-label="Toggle"
+          onclick={(e) => {
+            e.stopPropagation();
+            store.toggleWorkspaceCollapsed();
+          }}
+        >
           <svg
             class="nn-chevron-svg"
             class:is-collapsed={store.workspaceCollapsed}
@@ -252,7 +260,7 @@
               d="M4.2 5.5a.75.75 0 0 1 1.06 0L8 8.24l2.74-2.74a.75.75 0 1 1 1.06 1.06l-3.27 3.27a.75.75 0 0 1-1.06 0L4.2 6.56a.75.75 0 0 1 0-1.06Z"
             />
           </svg>
-        </span>
+        </button>
         <span class="nn-node-icon" aria-hidden="true">
           <svg viewBox="0 0 16 16" width="14" height="14">
             <path

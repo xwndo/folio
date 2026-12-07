@@ -960,4 +960,61 @@ describe("file tree fallback mapping", () => {
     expect(merged.map((r) => r.id).sort()).toEqual(["doc-1", "doc-2", "doc-4a"]);
     expect(merged.find((r) => r.id === "doc-1")?.tag).toBe("work");
   });
+
+  it("groups workspace root selection across notebooks and their subfolders", () => {
+    const docs = buildDocItems([
+      {
+        id: "f1",
+        box: "nb-1",
+        path: "/f1.sy",
+        hpath: "/Folder A",
+        content: "Folder A",
+        created: "20250315080000",
+        updated: "20250315080000",
+      },
+      {
+        id: "c1",
+        box: "nb-1",
+        path: "/f1/c1.sy",
+        hpath: "/Folder A/Child Note",
+        content: "Child Note",
+        created: "20250315090000",
+        updated: "20250315090000",
+      },
+      {
+        id: "r2",
+        box: "nb-2",
+        path: "/r2.sy",
+        hpath: "/Root Note",
+        content: "Root Note",
+        created: "20250315100000",
+        updated: "20250315100000",
+      },
+    ]);
+    const notebooks: SiyuanNotebook[] = [
+      { id: "nb-1", name: "Work", icon: "", sort: 0, closed: false },
+      { id: "nb-2", name: "Inbox", icon: "", sort: 1, closed: false },
+    ];
+
+    const grouped = getGroupedNotesForSelection(docs, { kind: "workspace" }, {
+      searchQuery: "",
+      sortBy: "updated-desc",
+      notebooks,
+      navSortBy: "custom",
+    });
+
+    expect(grouped.directNotes).toEqual([]);
+    expect(grouped.totalCount).toBe(2);
+    expect(grouped.groups.map((g) => g.folder.id)).toEqual(["nb:nb-1", "nb:nb-2"]);
+    expect(grouped.groups[0].subgroups[0].folder.id).toBe("f1");
+    expect(grouped.groups[0].subgroups[0].notes.map((n) => n.id)).toEqual(["c1"]);
+    expect(grouped.groups[1].notes.map((n) => n.id)).toEqual(["r2"]);
+
+    const flat = getNotesForSelection(docs, { kind: "workspace" }, {
+      includeSubdocs: false,
+      searchQuery: "",
+      sortBy: "updated-desc",
+    });
+    expect(flat.notes).toHaveLength(3);
+  });
 });

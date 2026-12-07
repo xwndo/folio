@@ -164,7 +164,9 @@ export class NavigatorStore {
 
   isGroupedView = $derived.by(
     () =>
-      (this.selection.kind === "notebook" || this.selection.kind === "folder") &&
+      (this.selection.kind === "workspace" ||
+        this.selection.kind === "notebook" ||
+        this.selection.kind === "folder") &&
       this.config.noteGrouping === "folder"
   );
 
@@ -188,6 +190,10 @@ export class NavigatorStore {
     return getGroupedNotesForSelection(this.docs, this.selection, {
       searchQuery: this.searchQuery,
       sortBy: this.config.sortBy,
+      notebooks: this.notebooks,
+      navSortBy: this.config.navSortBy,
+      hiddenNodeIds: this.hiddenNodeSet,
+      showHiddenItems: this.config.showHiddenItems,
     });
   });
 
@@ -251,6 +257,8 @@ export class NavigatorStore {
     switch (sel.kind) {
       case "all":
         return i18n.allNotes || "All Notes";
+      case "workspace":
+        return this.workspaceName;
       case "pinned":
         return i18n.pinnedNotes || "Pinned";
       case "recent":
