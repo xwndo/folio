@@ -6,6 +6,8 @@
   height: 100%;
   width: 100%;
   overflow: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-y;
   background: var(--b3-theme-background);
   color: var(--b3-theme-on-background);
   font-family: var(--b3-font-family);
@@ -17,6 +19,8 @@
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
+  overscroll-behavior-x: contain !important;
+  touch-action: pan-y !important;
   padding: 0 !important;
 }
 

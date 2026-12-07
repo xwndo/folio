@@ -158,6 +158,7 @@
         resetGesture();
         return;
       }
+      e.stopPropagation();
       const touch = e.touches[0];
       touchStartX = touch.clientX;
       touchStartY = touch.clientY;
@@ -179,13 +180,13 @@
       const dy = touch.clientY - touchStartY;
 
       if (gestureState === "undecided") {
+        e.stopPropagation();
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-        const allowed =
-          (store.mobileView === "list" && dx > 0) ||
-          (store.mobileView === "nav" && dx < 0);
-        if (allowed && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        if (Math.abs(dx) > Math.abs(dy) * 1.15) {
           gestureState = "horizontal";
-          isSwiping = true;
+          isSwiping =
+            (store.mobileView === "list" && dx > 0) ||
+            (store.mobileView === "nav" && dx < 0);
         } else {
           gestureState = "vertical";
           return;
@@ -196,21 +197,23 @@
         if (e.cancelable) e.preventDefault();
         e.stopPropagation();
 
-        const now = performance.now();
-        const dt = Math.max(1, now - prevTouchTime);
-        const instantVelocity = (touch.clientX - prevTouchX) / dt;
-        velocityX = velocityX * 0.6 + instantVelocity * 0.4;
-        prevTouchX = touch.clientX;
-        prevTouchTime = now;
+        if (isSwiping) {
+          const now = performance.now();
+          const dt = Math.max(1, now - prevTouchTime);
+          const instantVelocity = (touch.clientX - prevTouchX) / dt;
+          velocityX = velocityX * 0.6 + instantVelocity * 0.4;
+          prevTouchX = touch.clientX;
+          prevTouchTime = now;
 
-        swipeOffsetPx = clampSwipeDelta(store.mobileView, dx, containerWidth);
+          swipeOffsetPx = clampSwipeDelta(store.mobileView, dx, containerWidth);
+        }
       }
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
       if (gestureState === "horizontal") {
         e.stopPropagation();
-        if (e.type === "touchend") {
+        if (isSwiping && e.type === "touchend") {
           store.mobileView = decideSwipeTarget({
             currentView: store.mobileView,
             deltaX: swipeOffsetPx,
@@ -218,6 +221,8 @@
             containerWidth,
           });
         }
+      } else if (gestureState === "undecided" && store.isSinglePaneActive) {
+        e.stopPropagation();
       }
       resetGesture();
     };
