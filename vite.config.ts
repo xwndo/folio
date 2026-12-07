@@ -29,6 +29,7 @@ export default defineConfig({
             targets: [
               { src: "plugin.json", dest: "./" },
               { src: "icon.png", dest: "./" },
+              { src: "preview.png", dest: "./" },
               { src: "README.md", dest: "./" },
               { src: "README_zh_CN.md", dest: "./" },
             ],

@@ -1,32 +1,116 @@
-# Folio (书页) for SiYuan Note
+<div align="center">
 
-**Folio** is a traditional 3-pane folder & note navigator plugin for [SiYuan Note](https://b3log.org/siyuan/), inspired by [johansan/notebook-navigator](https://github.com/johansan/notebook-navigator) and hosted at [xwndo/folio](https://github.com/xwndo/folio).
+<img src="https://raw.githubusercontent.com/xwndo/folio/main/icon.png" alt="Folio Icon" width="96" height="96" />
 
-## Features
+# Folio (书页) — 3-Pane Folder & Note Navigator for SiYuan Note
 
-- **Left + Middle Dual-Pane Dock (`LeftTop`)**:
-  - **Navigation Pane**: Dynamic workspace root header, Shortcuts (All Notes, Pinned, Recent), Mini Calendar filter, Notebooks & Hybrid Folder Tree with rainbow color options & indent guides, and hierarchical Tag browser.
-  - **Note List Pane**: Search bar, Folder Note banner, **multi-level subfolder grouping** (including top current-scope group), Date grouping or flat mode, preview cards (excerpt, feature image thumbnail, task progress, character/word count), per-folder appearance overrides, and sorting.
-- **Right Pane (Native Editor)**: Opens documents directly in SiYuan's native multi-tab editor (`openTab` on desktop, `openMobileFileById` on mobile), preserving outline, backlinks, and split panes.
-- **Hybrid Folder Mapping**: Any document with sub-documents acts as a folder automatically, and empty documents can be explicitly marked as folders (`custom-nn-folder="1"`). Option to hide notebook root placeholder documents (`hideNotebookRootDoc`).
-- **4-Tab Settings Modal**: Configure layout, navigation appearance, list grouping, and card density/UI scale cleanly.
-- **Mobile Touch & Swipe Optimization**: Single-pane GPU-accelerated horizontal swipe navigation (`nav <-> list`), enlarged touch targets, scroll preservation, and responsive settings layout.
+[![Release](https://img.shields.io/badge/version-v0.3.2-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
+[![License](https://img.shields.io/badge/license-MIT-059669?style=flat-square)](./LICENSE)
+[![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.0.0-6366f1?style=flat-square)](https://b3log.org/siyuan/)
 
-## Development & Installation
+**[English](./README.md)** | **[简体中文](./README_zh_CN.md)**
+
+> A traditional 3-pane workspace navigator ("Folders + Grouped Note Cards + SiYuan Native Multi-Tab Editor") built with Svelte 5, featuring mobile GPU-accelerated swipe transitions.
+
+<p>
+  <img src="https://raw.githubusercontent.com/xwndo/folio/main/preview.png" alt="Folio 3-Pane Showcase" width="100%" />
+</p>
+
+</div>
+
+---
+
+## Inspiration & Credits
+
+**Folio** is deeply inspired by and references the design, UX architecture, multi-level folder grouping, per-folder appearance overrides, rainbow styling, mini calendar filter, and mobile single-pane swipe navigation of:
+
+- **[johansan/notebook-navigator](https://github.com/johansan/notebook-navigator)** (Notebook Navigator for Obsidian)
+
+While inspired by Notebook Navigator, Folio is built natively for SiYuan Note's block-and-document model (hybrid parent-doc folder mapping, asynchronous SQLite tombstone filtering, native Protyle tabs, and `openMobileFileById` mobile navigation). Special thanks to Johan Sanneblad for creating Notebook Navigator.
+
+---
+
+## Key Features
+
+### 1. Dual-Pane Left Dock + Native SiYuan Editor
+
+- **Navigation Pane (Left Column)**:
+  - **Dynamic Workspace Root**: Automatically extracts and displays your active SiYuan workspace folder name alongside total workspace document count.
+  - **Shortcuts & Active Reveal**: Built-in `All Notes`, `Pinned`, and `Recent` shortcuts, plus a permanent toolbar **Reveal Active Document** button (`⇧⌘R`) to locate and expand the currently open note immediately.
+  - **Mini Calendar Filter**: Toggleable monthly calendar highlighting dates with created/updated notes for single-click date filtering.
+  - **Rainbow Colors & Indent Guides**: Optional rainbow coloring (icon or left bar) across top-level notebooks, indent guide lines, `direct · total` split counts, hidden folders toggle, and natural/updated/count sorting.
+  - **Hierarchical Tags**: Nested `#parent/child` tag browser and `Untagged` shortcut.
+- **Note List Pane (Middle Column)**:
+  - **Multi-Level Subfolder Grouping**: Entering a notebook or parent folder groups direct notes into a matching collapsible header at the top followed by nested subfolder groups with sticky headers; switch anytime to Date grouping or Flat list.
+  - **Hide Notebook Root Placeholder Doc**: Automatically excludes top-level leaf notes whose title matches their notebook name (`hideNotebookRootDoc`, enabled by default and toggleable in Settings).
+  - **Rich Note Cards**: Standard vs. Compact density modes, 1–3 title rows, inline word/character counts, 2-line excerpts (with heading/code filtering), feature image thumbnails, task progress badges, and hover quick actions (pin, split right, reveal).
+  - **Per-Folder Appearance Overrides**: Customize list density, title rows, text count mode, or grouping directly from the middle toolbar's Appearance menu and reset per folder or across subfolders.
+- **Native Editor Pane (Right Column)**:
+  - Opens notes via `openTab` on desktop (`Ctrl/Cmd + click` for split right) and `openMobileFileById` on mobile, preserving outline, backlinks, and native SiYuan workflows.
+
+---
+
+## Settings Modal, Appearance Menu & Calendar
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/xwndo/folio/main/docs/images/settings-and-menus.png" alt="Folio Settings, Appearance Submenus, and Mini Calendar" width="100%" />
+</p>
+
+| Settings Tab | Configurable Options |
+| :--- | :--- |
+| **General & Layout** | Horizontal/Vertical split orientation, single-pane narrow breakpoint, delete confirmation prompt |
+| **Navigation Appearance** | Shortcuts/Tags/Untagged toggles, rainbow color mode, indent guides, separate direct/total counts, item height (`24–36px`) & indent width, background merge style |
+| **List & Grouping** | Standard/Compact density, note grouping (`folder` / `date` / `none`), sticky headers, folder note banner, exclude notebook root placeholder doc, hover quick actions, task progress |
+| **Cards & Appearance** | Title & preview row limits (1–3), preview heading/code skip, feature image toggle & size (`48 / 64 / 80px`), character/word stats, UI scale (`85%–115%`), custom accent color, reset defaults |
+
+---
+
+## Mobile & Narrow-Pane Swipe Navigation
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/xwndo/folio/main/docs/images/mobile-swipe.png" alt="Folio Mobile Real-Time Swipe Transitions" width="100%" />
+</p>
+
+- **Finger-Following GPU Transitions**: Keeps both panes mounted in a single-pane CSS Grid using `translate3d` and `opacity` with a `260ms cubic-bezier(0.22, 1, 0.36, 1)` spring release, preserving scroll position across switches.
+- **Directional Gesture Locking**: Swipe right on the note list to glide back to folders; swipe left on folders to advance to notes; smart axis-locking yields cleanly to vertical scrolling and text inputs.
+- **Mobile Ergonomics**: Smartphones (`< 600px`) automatically enter single-pane mode with enlarged touch targets, responsive top-tabbed settings dialog, and native `openMobileFileById` document opening.
+
+---
+
+## Installation
+
+### SiYuan Community Bazaar (Once Approved)
+
+Open **Settings → Marketplace → Plugins** inside SiYuan Note, search for **Folio** (or **书页**), and click **Install**. Toggle the dock via the sidebar book-with-arrow icon or `⌥⌘N`.
+
+### Manual Installation from GitHub Releases
+
+1. Download `package.zip` from the [GitHub Releases](https://github.com/xwndo/folio/releases) page.
+2. Extract its contents into `<SiYuan Workspace>/data/plugins/folio/` and restart SiYuan Note.
+
+---
+
+## Development
 
 ```bash
+git clone https://github.com/xwndo/folio.git
+cd folio
 npm install
-npm run check
-npm run test
-npm run package
+
+npm run check    # svelte-check type and template validation
+npm run test     # Vitest unit tests
+npm run package  # Build dist/ and package.zip
 ```
 
-Link `dist/` directly into your local SiYuan workspace for development:
+To symlink `dist/` into a local SiYuan workspace for live debugging:
 
 ```bash
 npm run link -- --target "D:/path/to/SiYuan/workspace"
 ```
 
-## License
+---
 
-[MIT](./LICENSE)
+## License & Acknowledgments
+
+- Licensed under the [MIT License](./LICENSE).
+- Thanks again to [johansan/notebook-navigator](https://github.com/johansan/notebook-navigator) for inspiring the 3-pane navigation architecture, folder grouping, appearance controls, and mobile swipe interaction, and to [siyuan-note/siyuan](https://github.com/siyuan-note/siyuan) for the extensible plugin SDK.
