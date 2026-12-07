@@ -1,5 +1,6 @@
 import { fetchSyncPost } from "siyuan";
 import {
+  buildFileTreeDocRow,
   escapeSqlString,
   extractFirstMarkdownImage,
   stripMarkdownForPreview,
@@ -46,15 +47,7 @@ async function postKernel<T>(
   return res.data;
 }
 
-export async function lsNotebooks(): Promise<SiyuanNotebook[]> {
-  const data = await postKernel<{ notebooks: SiyuanNotebook[] }>(
-    "/api/notebook/lsNotebooks",
-    {}
-  );
-  const openNotebooks = (data?.notebooks ?? []).filter((nb) => !nb.closed);
-  if (openNotebooks.length > 0) {
-    return openNotebooks;
-  }
+export function getWindowNotebooks(): SiyuanNotebook[] {
   const fallbackNotebooks = window.siyuan?.notebooks ?? [];
   return fallbackNotebooks
     .filter((nb) => !nb.closed)
@@ -67,6 +60,27 @@ export async function lsNotebooks(): Promise<SiyuanNotebook[]> {
     }));
 }
 
+export async function lsNotebooks(): Promise<SiyuanNotebook[]> {
+  try {
+    const data = await postKernel<{ notebooks: SiyuanNotebook[] }>(
+      "/api/notebook/lsNotebooks",
+      {},
+      8000
+    );
+    const openNotebooks = (data?.notebooks ?? []).filter((nb) => !nb.closed);
+    if (openNotebooks.length > 0) {
+      return openNotebooks;
+    }
+  } catch (err) {
+    const fallback = getWindowNotebooks();
+    if (fallback.length > 0) {
+      return fallback;
+    }
+    throw err;
+  }
+  return getWindowNotebooks();
+}
+
 export async function fetchAllDocsViaSql(notebookIds: string[]): Promise<RawDocRow[]> {
   if (notebookIds.length === 0) return [];
   const inClause = notebookIds.map((id) => `'${escapeSqlString(id)}'`).join(", ");
@@ -75,6 +89,82 @@ export async function fetchAllDocsViaSql(notebookIds: string[]): Promise<RawDocR
   return (rows ?? []).filter(
     (r): r is RawDocRow => Boolean(r && r.id && typeof r.path === "string")
   );
+}
+
+interface RawFileTreeItem {
+  id: string;
+  path: string;
+  name?: string;
+  icon?: string;
+  ctime?: number;
+  mtime?: number;
+  hCtime?: string;
+  hMtime?: string;
+  subFileCount?: number;
+}
+
+export async function fetchAllDocsViaFileTree(
+  notebooks: SiyuanNotebook[],
+  options: { maxDocs?: number; onProgress?: (loaded: number) => void } = {}
+): Promise<RawDocRow[]> {
+  if (notebooks.length === 0) return [];
+  const maxDocs = options.maxDocs ?? 2500;
+  const queue: Array<{ notebookId: string; path: string; parentHpath: string }> = notebooks.map(
+    (nb) => ({ notebookId: nb.id, path: "/", parentHpath: "" })
+  );
+  const visited = new Set<string>();
+  const rows: RawDocRow[] = [];
+  let firstError: unknown = null;
+
+  const workerCount = Math.min(4, queue.length);
+  const worker = async () => {
+    while (rows.length < maxDocs) {
+      const next = queue.shift();
+      if (!next) return;
+      const key = `${next.notebookId}:${next.path}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
+
+      try {
+        const res = await postKernel<{ files: Array<RawFileTreeItem | null> | null }>(
+          "/api/filetree/listDocsByPath",
+          {
+            notebook: next.notebookId,
+            path: next.path,
+            showHidden: false,
+            maxListCount: 1024,
+          },
+          8000
+        );
+        const files = (res?.files ?? []).filter((f): f is RawFileTreeItem =>
+          Boolean(f && f.id && typeof f.path === "string")
+        );
+        for (const file of files) {
+          if (rows.length >= maxDocs) break;
+          const row = buildFileTreeDocRow(next.notebookId, file, next.parentHpath);
+          rows.push(row);
+          if ((file.subFileCount ?? 0) > 0 && rows.length < maxDocs) {
+            queue.push({
+              notebookId: next.notebookId,
+              path: file.path,
+              parentHpath: row.hpath,
+            });
+          }
+        }
+        options.onProgress?.(rows.length);
+      } catch (err) {
+        if (!firstError) {
+          firstError = err;
+        }
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  if (rows.length === 0 && firstError) {
+    throw firstError;
+  }
+  return rows;
 }
 
 export async function fetchDocMetaBatchViaSql(options: {

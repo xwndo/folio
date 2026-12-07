@@ -2,8 +2,10 @@ import { getActiveEditor, getFrontend, openMobileFileById, openTab, showMessage,
 import {
   createDocWithMd,
   createNotebook,
+  fetchAllDocsViaFileTree,
   fetchAllDocsViaSql,
   fetchDocMetaBatchViaSql,
+  getWindowNotebooks,
   importSYNotebook,
   lsNotebooks,
   moveDocs,
@@ -66,6 +68,7 @@ export class NavigatorStore {
   taskCache = $state<Map<string, TaskProgress>>(new Map());
   textStatsCache = $state<Map<string, TextStats>>(new Map());
   loading = $state<boolean>(false);
+  loadingDetail = $state<string>("");
   error = $state<string | null>(null);
 
   selection = $state<SelectionTarget>({ kind: "all" });
@@ -86,7 +89,9 @@ export class NavigatorStore {
   private deletedTombstones = new Map<string, number>();
   private initialized = false;
   private initPromise: Promise<void> | null = null;
-  private refreshSeq = 0;
+  private inFlightRefresh: Promise<void> | null = null;
+  private queuedRefresh = false;
+  private queuedRefreshSilent = true;
 
   previewFlagsKey = $derived.by(
     () => `${this.config.skipHeadingsInPreview ? 1 : 0}${this.config.skipCodeBlocksInPreview ? 1 : 0}`
@@ -284,6 +289,28 @@ export class NavigatorStore {
     return text;
   }
 
+  private applySavedConfig(saved: unknown): void {
+    if (!saved || typeof saved !== "object") return;
+    const raw = saved as Partial<NavigatorConfig> & { groupBySubfolder?: boolean };
+    const merged: NavigatorConfig = {
+      ...DEFAULT_CONFIG,
+      ...raw,
+      hiddenNodeIds: Array.isArray(raw.hiddenNodeIds) ? raw.hiddenNodeIds : [],
+      folderAppearances:
+        raw.folderAppearances && typeof raw.folderAppearances === "object"
+          ? raw.folderAppearances
+          : {},
+      collapsedIds: Array.isArray(raw.collapsedIds) ? raw.collapsedIds : [],
+      collapsedListGroupIds: Array.isArray(raw.collapsedListGroupIds)
+        ? raw.collapsedListGroupIds
+        : [],
+    };
+    if (raw.noteGrouping === undefined && raw.groupBySubfolder === false) {
+      merged.noteGrouping = "none";
+    }
+    this.config = merged;
+  }
+
   async init(): Promise<void> {
     if (this.initPromise) {
       return this.initPromise;
@@ -291,36 +318,24 @@ export class NavigatorStore {
     if (this.initialized) return;
     this.initialized = true;
 
-    this.initPromise = (async () => {
-      try {
-        const saved = await Promise.race([
-          this.plugin.loadData(CONFIG_STORAGE),
-          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 5000)),
-        ]);
-        if (saved && typeof saved === "object") {
-          const merged: NavigatorConfig = {
-            ...DEFAULT_CONFIG,
-            ...saved,
-            hiddenNodeIds: Array.isArray(saved.hiddenNodeIds) ? saved.hiddenNodeIds : [],
-            folderAppearances:
-              saved.folderAppearances && typeof saved.folderAppearances === "object"
-                ? saved.folderAppearances
-                : {},
-            collapsedIds: Array.isArray(saved.collapsedIds) ? saved.collapsedIds : [],
-            collapsedListGroupIds: Array.isArray(saved.collapsedListGroupIds)
-              ? saved.collapsedListGroupIds
-              : [],
-          };
-          if (saved.noteGrouping === undefined && saved.groupBySubfolder === false) {
-            merged.noteGrouping = "none";
-          }
-          this.config = merged;
-        }
-      } catch {
-        // Fallback to default config if file does not exist yet
-      }
+    const instantNotebooks = getWindowNotebooks();
+    if (instantNotebooks.length > 0 && this.notebooks.length === 0) {
+      this.notebooks = instantNotebooks;
+    }
 
-      await this.refresh(false);
+    this.initPromise = (async () => {
+      const configTask = Promise.race([
+        this.plugin.loadData(CONFIG_STORAGE),
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 3000)),
+      ])
+        .then((saved) => {
+          this.applySavedConfig(saved);
+        })
+        .catch(() => {
+          // Fallback to default config if file does not exist yet
+        });
+
+      await Promise.all([configTask, this.refresh(false)]);
     })().finally(() => {
       this.initPromise = null;
     });
@@ -333,7 +348,7 @@ export class NavigatorStore {
       void this.init();
       return;
     }
-    if (this.rawRows.length === 0 && !this.loading) {
+    if (this.rawRows.length === 0 && !this.loading && !this.inFlightRefresh) {
       void this.refresh(false);
     }
   }
@@ -353,10 +368,11 @@ export class NavigatorStore {
     if (this.refreshTimer !== null) {
       window.clearTimeout(this.refreshTimer);
     }
+    const effectiveDelay = this.inFlightRefresh ? Math.max(delayMs, 600) : delayMs;
     this.refreshTimer = window.setTimeout(() => {
       this.refreshTimer = null;
       void this.refresh(true);
-    }, delayMs);
+    }, effectiveDelay);
   }
 
   private getActiveDeletedIds(): Set<string> {
@@ -396,15 +412,55 @@ export class NavigatorStore {
   }
 
   async refresh(silent = false): Promise<void> {
-    const seq = ++this.refreshSeq;
+    if (this.inFlightRefresh) {
+      this.queuedRefresh = true;
+      if (!silent) {
+        this.queuedRefreshSilent = false;
+        if (this.rawRows.length === 0) {
+          this.loading = true;
+        }
+      }
+      return this.inFlightRefresh;
+    }
+
+    const run = this.executeRefreshLoop(silent).finally(() => {
+      this.inFlightRefresh = null;
+    });
+    this.inFlightRefresh = run;
+    return run;
+  }
+
+  private async executeRefreshLoop(initialSilent: boolean): Promise<void> {
+    let nextSilent = initialSilent;
+    while (true) {
+      this.queuedRefresh = false;
+      this.queuedRefreshSilent = true;
+      await this.performSingleRefresh(nextSilent);
+      if (!this.queuedRefresh) {
+        break;
+      }
+      nextSilent = this.queuedRefreshSilent;
+    }
+  }
+
+  private async performSingleRefresh(silent: boolean): Promise<void> {
     if (!silent) {
       this.loading = true;
     }
     this.error = null;
 
+    if (this.notebooks.length === 0) {
+      const instantNotebooks = getWindowNotebooks();
+      if (instantNotebooks.length > 0) {
+        this.notebooks = instantNotebooks;
+      }
+    }
+
     try {
+      if (!silent) {
+        this.loadingDetail = this.t("loadingStepNotebooks");
+      }
       const nbs = await lsNotebooks();
-      if (seq !== this.refreshSeq) return;
       this.notebooks = nbs;
 
       if (nbs.length === 0) {
@@ -412,8 +468,45 @@ export class NavigatorStore {
         return;
       }
 
-      const rawFetched = await fetchAllDocsViaSql(nbs.map((n) => n.id));
-      if (seq !== this.refreshSeq) return;
+      if (!silent) {
+        this.loadingDetail = this.t("loadingStepSql");
+      }
+      let rawFetched: RawDocRow[] = [];
+      let sqlError: unknown = null;
+
+      try {
+        rawFetched = await fetchAllDocsViaSql(nbs.map((n) => n.id));
+      } catch (err) {
+        sqlError = err;
+      }
+
+      if (rawFetched.length === 0) {
+        if (!silent) {
+          this.loadingDetail = this.t("loadingStepTreeFallback", { count: 0 });
+        }
+        try {
+          const treeRows = await fetchAllDocsViaFileTree(nbs, {
+            onProgress: (count) => {
+              if (!silent && this.loading) {
+                this.loadingDetail = this.t("loadingStepTreeFallback", { count });
+              }
+            },
+          });
+          if (treeRows.length > 0 || !sqlError) {
+            rawFetched = treeRows;
+            sqlError = null;
+          }
+        } catch (treeErr) {
+          if (!sqlError) {
+            sqlError = treeErr;
+          }
+        }
+      }
+
+      if (sqlError && rawFetched.length === 0) {
+        throw sqlError;
+      }
+
       const rows = filterOutDeletedRows(rawFetched, this.getActiveDeletedIds());
       this.rawRows = rows;
 
@@ -423,13 +516,10 @@ export class NavigatorStore {
       // Load previews, feature images, and task counts for currently visible notes
       void this.ensureVisibleMeta();
     } catch (err) {
-      if (seq === this.refreshSeq) {
-        this.error = err instanceof Error ? err.message : String(err);
-      }
+      this.error = err instanceof Error ? err.message : String(err);
     } finally {
-      if (seq === this.refreshSeq) {
-        this.loading = false;
-      }
+      this.loading = false;
+      this.loadingDetail = "";
     }
   }
 

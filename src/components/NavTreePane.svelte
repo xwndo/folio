@@ -136,7 +136,12 @@
       </div>
     {:else if store.loading && store.docs.length === 0}
       <div class="nn-nav-status">
-        <span>{store.t("loading")}</span>
+        <div class="nn-nav-status-text">
+          <span>{store.t("loading")}</span>
+          {#if store.loadingDetail}
+            <span class="nn-nav-status-detail">{store.loadingDetail}</span>
+          {/if}
+        </div>
         <button type="button" class="nn-nav-status-btn" onclick={() => void store.refresh(false)}>
           {store.t("refresh")}
         </button>

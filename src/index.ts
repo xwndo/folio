@@ -157,6 +157,7 @@ export default class FolioPlugin extends Plugin {
   }
 
   onLayoutReady(): void {
+    void this.store.init();
     const editor = getActiveEditor(false);
     const rootId = editor?.protyle?.block?.rootID;
     if (rootId) {

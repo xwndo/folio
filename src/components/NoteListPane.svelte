@@ -291,6 +291,9 @@
     {:else if store.loading && store.docs.length === 0}
       <div class="nn-state-box">
         <div>{store.t("loading")}</div>
+        {#if store.loadingDetail}
+          <div class="nn-state-detail">{store.loadingDetail}</div>
+        {/if}
         <button
           type="button"
           class="b3-button b3-button--outline nn-retry-btn"

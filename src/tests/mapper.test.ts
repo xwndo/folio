@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   buildDocItems,
+  buildFileTreeDocRow,
   buildHybridTree,
   buildTagTree,
   clampSwipeDelta,
@@ -15,6 +16,7 @@ import {
   flattenVisibleGroupedNotes,
   formatRelativeTime,
   formatSiyuanIcon,
+  formatSiyuanTimestamp,
   getDateActivityMap,
   getGroupedNotesForSelection,
   getNotesForSelection,
@@ -848,5 +850,48 @@ describe("mobile single-pane swipe helpers", () => {
     expect(
       decideSwipeTarget({ currentView: "nav", deltaX: -25, velocityX: -0.1, containerWidth: 360 })
     ).toBe("nav");
+  });
+});
+
+describe("file tree fallback mapping", () => {
+  it("normalizes seconds, milliseconds, and human timestamps to SiYuan format", () => {
+    const sampleDate = new Date(2025, 2, 15, 9, 5, 7);
+    const ms = sampleDate.getTime();
+    const sec = Math.floor(ms / 1000);
+    expect(formatSiyuanTimestamp(sec)).toBe("20250315090507");
+    expect(formatSiyuanTimestamp(ms)).toBe("20250315090507");
+    expect(formatSiyuanTimestamp(0, "2025-03-15 09:05:07")).toBe("20250315090507");
+    expect(formatSiyuanTimestamp(0, "")).toBe("");
+  });
+
+  it("converts listDocsByPath entries into RawDocRow records compatible with buildDocItems", () => {
+    const rootRow = buildFileTreeDocRow("nb-1", {
+      id: "20250315-root",
+      path: "/20250315-root.sy",
+      name: "Work Notes.sy",
+      icon: "1f4c1",
+      hCtime: "2025-03-15 08:00:00",
+      hMtime: "2025-03-15 09:30:00",
+    });
+    const childRow = buildFileTreeDocRow(
+      "nb-1",
+      {
+        id: "20250315-child",
+        path: "/20250315-root/20250315-child.sy",
+        name: "Daily Log",
+        hCtime: "2025-03-15 10:00:00",
+        hMtime: "2025-03-15 11:00:00",
+      },
+      rootRow.hpath
+    );
+
+    const docs = buildDocItems([rootRow, childRow]);
+    expect(docs).toHaveLength(2);
+    expect(docs[0].title).toBe("Work Notes");
+    expect(docs[0].hpath).toBe("/Work Notes");
+    expect(docs[0].icon).toEqual({ type: "emoji", value: "📁" });
+    expect(docs[1].title).toBe("Daily Log");
+    expect(docs[1].hpath).toBe("/Work Notes/Daily Log");
+    expect(docs[1].parentDocId).toBe("20250315-root");
   });
 });

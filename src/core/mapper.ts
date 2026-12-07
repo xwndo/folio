@@ -991,3 +991,65 @@ export function decideSwipeTarget(params: {
   }
   return "nav";
 }
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+export function formatSiyuanTimestamp(epoch?: number, human?: string): string {
+  if (typeof epoch === "number" && Number.isFinite(epoch) && epoch > 0) {
+    const ms = epoch < 1e12 ? epoch * 1000 : epoch;
+    const d = new Date(ms);
+    if (!Number.isNaN(d.getTime())) {
+      return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+    }
+  }
+  if (human) {
+    const digits = human.replace(/[^0-9]/g, "");
+    if (digits.length >= 8) {
+      return digits.slice(0, 14).padEnd(14, "0");
+    }
+  }
+  return "";
+}
+
+export interface FileTreeDocEntry {
+  id: string;
+  path: string;
+  name?: string;
+  icon?: string;
+  ctime?: number;
+  mtime?: number;
+  hCtime?: string;
+  hMtime?: string;
+}
+
+export function buildFileTreeDocRow(
+  notebookId: string,
+  entry: FileTreeDocEntry,
+  parentHpath = ""
+): RawDocRow {
+  const cleanTitle = (entry.name || "").replace(/\.sy$/i, "").trim();
+  const baseHpath = parentHpath.replace(/\/+$/, "");
+  const hpath = `${baseHpath}/${cleanTitle || entry.id}`;
+  const created = formatSiyuanTimestamp(entry.ctime, entry.hCtime);
+  const updated = formatSiyuanTimestamp(entry.mtime, entry.hMtime) || created;
+  const ialParts: string[] = [`id="${entry.id}"`];
+  if (entry.icon && entry.icon.trim()) {
+    ialParts.push(`icon="${entry.icon.trim()}"`);
+  }
+  if (updated) {
+    ialParts.push(`updated="${updated}"`);
+  }
+  return {
+    id: entry.id,
+    box: notebookId,
+    path: entry.path,
+    hpath,
+    content: cleanTitle,
+    tag: "",
+    created,
+    updated,
+    ial: `{: ${ialParts.join(" ")}}`,
+  };
+}
