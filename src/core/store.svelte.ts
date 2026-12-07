@@ -7,6 +7,7 @@ import {
   fetchDocMetaBatchViaSql,
   getWindowNotebooks,
   importSYNotebook,
+  listNotebookRootFileEntries,
   lsNotebooks,
   moveDocs,
   rebuildDataIndex,
@@ -20,12 +21,14 @@ import {
   buildTagTree,
   filterNotebookRootDocs,
   filterOutDeletedRows,
+  findIncompleteSqlNotebooks,
   flattenVisibleGroupedNotes,
   getDateActivityMap,
   getGroupedNotesForSelection,
   getNotesForSelection,
   getWorkspaceName,
   groupNotesByDate,
+  mergeSqlAndTreeRows,
   resolveFolderAppearance,
   updateIalAttr,
 } from "./mapper";
@@ -79,6 +82,7 @@ export class NavigatorStore {
   draggingPayload = $state<DragPayload | null>(null);
   isCompactMode = $state<boolean>(false);
   mobileView = $state<"nav" | "list">("nav");
+  workspaceCollapsed = $state<boolean>(false);
 
   private refreshTimer: number | null = null;
   private saveConfigTimer: number | null = null;
@@ -92,6 +96,7 @@ export class NavigatorStore {
   private inFlightRefresh: Promise<void> | null = null;
   private queuedRefresh = false;
   private queuedRefreshSilent = true;
+  private fallbackReconcileCount = 0;
 
   previewFlagsKey = $derived.by(
     () => `${this.config.skipHeadingsInPreview ? 1 : 0}${this.config.skipCodeBlocksInPreview ? 1 : 0}`
@@ -471,21 +476,32 @@ export class NavigatorStore {
       if (!silent) {
         this.loadingDetail = this.t("loadingStepSql");
       }
-      let rawFetched: RawDocRow[] = [];
+      let sqlRows: RawDocRow[] = [];
       let sqlError: unknown = null;
 
-      try {
-        rawFetched = await fetchAllDocsViaSql(nbs.map((n) => n.id));
-      } catch (err) {
-        sqlError = err;
-      }
+      const [sqlOutcome, rootEntries] = await Promise.all([
+        fetchAllDocsViaSql(nbs.map((n) => n.id)).catch((err) => {
+          sqlError = err;
+          return [] as RawDocRow[];
+        }),
+        listNotebookRootFileEntries(nbs),
+      ]);
+      sqlRows = sqlOutcome;
 
-      if (rawFetched.length === 0) {
+      let rawFetched = sqlRows;
+      let usedTreeFallback = false;
+      const incompleteNotebooks = sqlError
+        ? nbs
+        : findIncompleteSqlNotebooks(nbs, sqlRows, rootEntries);
+
+      if (incompleteNotebooks.length > 0) {
         if (!silent) {
           this.loadingDetail = this.t("loadingStepTreeFallback", { count: 0 });
         }
         try {
-          const treeRows = await fetchAllDocsViaFileTree(nbs, {
+          const treeRows = await fetchAllDocsViaFileTree(incompleteNotebooks, {
+            maxDocs: 10000,
+            seedRootEntries: rootEntries,
             onProgress: (count) => {
               if (!silent && this.loading) {
                 this.loadingDetail = this.t("loadingStepTreeFallback", { count });
@@ -493,11 +509,12 @@ export class NavigatorStore {
             },
           });
           if (treeRows.length > 0 || !sqlError) {
-            rawFetched = treeRows;
+            rawFetched = mergeSqlAndTreeRows(sqlRows, treeRows);
+            usedTreeFallback = treeRows.length > 0;
             sqlError = null;
           }
         } catch (treeErr) {
-          if (!sqlError) {
+          if (!sqlError && rawFetched.length === 0) {
             sqlError = treeErr;
           }
         }
@@ -505,6 +522,15 @@ export class NavigatorStore {
 
       if (sqlError && rawFetched.length === 0) {
         throw sqlError;
+      }
+
+      if (usedTreeFallback) {
+        if (this.fallbackReconcileCount < 2) {
+          this.fallbackReconcileCount++;
+          this.scheduleRefresh(3500);
+        }
+      } else {
+        this.fallbackReconcileCount = 0;
       }
 
       const rows = filterOutDeletedRows(rawFetched, this.getActiveDeletedIds());
@@ -717,6 +743,7 @@ export class NavigatorStore {
     const doc = this.treeData.docById.get(docId);
     if (!doc) return;
 
+    this.workspaceCollapsed = false;
     const nextCollapsed = new Set(this.config.collapsedIds);
     nextCollapsed.delete(`nb:${doc.notebookId}`);
     for (const ancId of doc.ancestorIds) {
@@ -796,7 +823,12 @@ export class NavigatorStore {
     this.updateConfig({ collapsedIds: ids });
   }
 
+  toggleWorkspaceCollapsed(): void {
+    this.workspaceCollapsed = !this.workspaceCollapsed;
+  }
+
   hasExpandedTreeNodes(): boolean {
+    if (this.workspaceCollapsed) return false;
     const visit = (nodes: FolderNode[]): boolean => {
       for (const n of nodes) {
         if (n.children.length > 0) {
@@ -813,6 +845,7 @@ export class NavigatorStore {
     if (this.hasExpandedTreeNodes()) {
       this.collapseAll();
     } else {
+      this.workspaceCollapsed = false;
       this.updateConfig({ collapsedIds: [] });
     }
   }

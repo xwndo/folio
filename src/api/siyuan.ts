@@ -86,12 +86,38 @@ export async function fetchAllDocsViaSql(notebookIds: string[]): Promise<RawDocR
   const inClause = notebookIds.map((id) => `'${escapeSqlString(id)}'`).join(", ");
   const stmt = `SELECT id, box, path, hpath, content, tag, created, updated, ial FROM blocks WHERE type = 'd' AND box IN (${inClause}) ORDER BY updated DESC LIMIT 10000`;
   const rows = await postKernel<Array<RawDocRow | null>>("/api/query/sql", { stmt });
-  return (rows ?? []).filter(
+  const filtered = (rows ?? []).filter(
     (r): r is RawDocRow => Boolean(r && r.id && typeof r.path === "string")
   );
+
+  // If the combined query came close to the 10000-row ceiling across multiple notebooks,
+  // query each notebook independently so newer notebooks do not crowd out older ones.
+  if (filtered.length >= 9500 && notebookIds.length > 1) {
+    const byId = new Map<string, RawDocRow>();
+    for (const row of filtered) {
+      byId.set(row.id, row);
+    }
+    const perNbResults = await Promise.all(
+      notebookIds.map((nbId) =>
+        postKernel<Array<RawDocRow | null>>("/api/query/sql", {
+          stmt: `SELECT id, box, path, hpath, content, tag, created, updated, ial FROM blocks WHERE type = 'd' AND box = '${escapeSqlString(nbId)}' ORDER BY updated DESC LIMIT 10000`,
+        }).catch(() => [])
+      )
+    );
+    for (const list of perNbResults) {
+      for (const row of list ?? []) {
+        if (row && row.id && typeof row.path === "string" && !byId.has(row.id)) {
+          byId.set(row.id, row);
+        }
+      }
+    }
+    return Array.from(byId.values());
+  }
+
+  return filtered;
 }
 
-interface RawFileTreeItem {
+export interface RawFileTreeItem {
   id: string;
   path: string;
   name?: string;
@@ -103,20 +129,79 @@ interface RawFileTreeItem {
   subFileCount?: number;
 }
 
+export async function listNotebookRootFileEntries(
+  notebooks: SiyuanNotebook[]
+): Promise<Map<string, RawFileTreeItem[]>> {
+  const result = new Map<string, RawFileTreeItem[]>();
+  if (notebooks.length === 0) return result;
+
+  await Promise.all(
+    notebooks.map(async (nb) => {
+      try {
+        const res = await postKernel<{ files: Array<RawFileTreeItem | null> | null }>(
+          "/api/filetree/listDocsByPath",
+          {
+            notebook: nb.id,
+            path: "/",
+            showHidden: false,
+            ignoreMaxListHint: true,
+            maxListCount: 10240,
+          },
+          6000
+        );
+        const files = (res?.files ?? []).filter((f): f is RawFileTreeItem =>
+          Boolean(f && f.id && typeof f.path === "string")
+        );
+        result.set(nb.id, files);
+      } catch {
+        // Leave undefined when root probe fails so caller can fall back safely
+      }
+    })
+  );
+  return result;
+}
+
 export async function fetchAllDocsViaFileTree(
   notebooks: SiyuanNotebook[],
-  options: { maxDocs?: number; onProgress?: (loaded: number) => void } = {}
+  options: {
+    maxDocs?: number;
+    seedRootEntries?: Map<string, RawFileTreeItem[]>;
+    onProgress?: (loaded: number) => void;
+  } = {}
 ): Promise<RawDocRow[]> {
   if (notebooks.length === 0) return [];
-  const maxDocs = options.maxDocs ?? 2500;
-  const queue: Array<{ notebookId: string; path: string; parentHpath: string }> = notebooks.map(
-    (nb) => ({ notebookId: nb.id, path: "/", parentHpath: "" })
-  );
+  const maxDocs = options.maxDocs ?? 10000;
+  const queue: Array<{ notebookId: string; path: string; parentHpath: string }> = [];
   const visited = new Set<string>();
   const rows: RawDocRow[] = [];
   let firstError: unknown = null;
 
-  const workerCount = Math.min(4, queue.length);
+  for (const nb of notebooks) {
+    const preseeded = options.seedRootEntries?.get(nb.id);
+    if (preseeded) {
+      visited.add(`${nb.id}:/`);
+      for (const file of preseeded) {
+        if (rows.length >= maxDocs) break;
+        const row = buildFileTreeDocRow(nb.id, file, "");
+        rows.push(row);
+        if ((file.subFileCount ?? 0) > 0 && rows.length < maxDocs) {
+          queue.push({
+            notebookId: nb.id,
+            path: file.path,
+            parentHpath: row.hpath,
+          });
+        }
+      }
+    } else {
+      queue.push({ notebookId: nb.id, path: "/", parentHpath: "" });
+    }
+  }
+
+  if (rows.length > 0) {
+    options.onProgress?.(rows.length);
+  }
+
+  const workerCount = Math.min(4, Math.max(1, queue.length));
   const worker = async () => {
     while (rows.length < maxDocs) {
       const next = queue.shift();
@@ -132,7 +217,8 @@ export async function fetchAllDocsViaFileTree(
             notebook: next.notebookId,
             path: next.path,
             showHidden: false,
-            maxListCount: 1024,
+            ignoreMaxListHint: true,
+            maxListCount: 10240,
           },
           8000
         );
@@ -160,7 +246,9 @@ export async function fetchAllDocsViaFileTree(
     }
   };
 
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  if (queue.length > 0) {
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  }
   if (rows.length === 0 && firstError) {
     throw firstError;
   }

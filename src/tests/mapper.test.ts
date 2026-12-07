@@ -13,6 +13,7 @@ import {
   extractTitleImgUrl,
   filterNotebookRootDocs,
   filterOutDeletedRows,
+  findIncompleteSqlNotebooks,
   flattenVisibleGroupedNotes,
   formatRelativeTime,
   formatSiyuanIcon,
@@ -22,6 +23,7 @@ import {
   getNotesForSelection,
   getWorkspaceName,
   groupNotesByDate,
+  mergeSqlAndTreeRows,
   parseDocPath,
   parseIal,
   parseTags,
@@ -893,5 +895,69 @@ describe("file tree fallback mapping", () => {
     expect(docs[1].title).toBe("Daily Log");
     expect(docs[1].hpath).toBe("/Work Notes/Daily Log");
     expect(docs[1].parentDocId).toBe("20250315-root");
+  });
+
+  it("detects unindexed or partially indexed notebooks and merges SQL with file tree rows", () => {
+    const notebooks: SiyuanNotebook[] = [
+      { id: "nb-1", name: "Indexed", icon: "", sort: 0, closed: false },
+      { id: "nb-2", name: "Pending", icon: "", sort: 1, closed: false },
+      { id: "nb-3", name: "Empty", icon: "", sort: 2, closed: false },
+      { id: "nb-4", name: "Partial", icon: "", sort: 3, closed: false },
+    ];
+    const sqlRows: RawDocRow[] = [
+      {
+        id: "doc-1",
+        box: "nb-1",
+        path: "/doc-1.sy",
+        hpath: "/Doc 1",
+        content: "Doc 1",
+        tag: "work",
+        created: "20250315080000",
+        updated: "20250315080000",
+      },
+      {
+        id: "doc-4a",
+        box: "nb-4",
+        path: "/doc-4a.sy",
+        hpath: "/Partial A",
+        content: "Partial A",
+        created: "20250315080000",
+        updated: "20250315080000",
+      },
+    ];
+    const roots = new Map<string, Array<{ id: string }>>([
+      ["nb-1", [{ id: "doc-1" }]],
+      ["nb-2", [{ id: "doc-2" }]],
+      ["nb-3", []],
+      ["nb-4", [{ id: "doc-4a" }, { id: "doc-4b" }]],
+    ]);
+
+    const incomplete = findIncompleteSqlNotebooks(notebooks, sqlRows, roots);
+    expect(incomplete.map((n) => n.id)).toEqual(["nb-2", "nb-4"]);
+
+    const treeFallback: RawDocRow[] = [
+      {
+        id: "doc-1",
+        box: "nb-1",
+        path: "/doc-1.sy",
+        hpath: "/Doc 1",
+        content: "Doc 1",
+        tag: "",
+        created: "20250315080000",
+        updated: "20250315080000",
+      },
+      {
+        id: "doc-2",
+        box: "nb-2",
+        path: "/doc-2.sy",
+        hpath: "/Pending Doc",
+        content: "Pending Doc",
+        created: "20250315090000",
+        updated: "20250315090000",
+      },
+    ];
+    const merged = mergeSqlAndTreeRows(sqlRows, treeFallback);
+    expect(merged.map((r) => r.id).sort()).toEqual(["doc-1", "doc-2", "doc-4a"]);
+    expect(merged.find((r) => r.id === "doc-1")?.tag).toBe("work");
   });
 });

@@ -134,7 +134,7 @@
     class:is-selected={isSelected}
     class:is-drag-over={isDragOver}
     class:is-hidden-node={isHiddenNode}
-    style="padding-left: {8 + depth * store.config.navIndent}px; {rowBarStyle}"
+    style="padding-left: {(store.isMobile ? 4 : 8) + depth * store.config.navIndent}px; {rowBarStyle}"
     role="treeitem"
     aria-selected={isSelected}
     aria-expanded={hasChildren ? !isCollapsed : undefined}
@@ -162,6 +162,7 @@
       <button
         type="button"
         class="nn-chevron-btn"
+        data-no-swipe
         aria-label="Toggle"
         onclick={handleToggle}
       >

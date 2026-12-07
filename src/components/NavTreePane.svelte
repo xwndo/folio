@@ -12,7 +12,6 @@
 
   let { store }: Props = $props();
 
-  let workspaceCollapsed = $state(false);
   let tagsSectionCollapsed = $state(false);
 </script>
 
@@ -95,6 +94,18 @@
       >
         <svg viewBox="0 0 16 16" width="14" height="14">
           <path fill="currentColor" d="M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Zm6.25 3a.75.75 0 0 1 .75.75V8H10a.75.75 0 0 1 0 1.5H8.75v1.25a.75.75 0 0 1-1.5 0V9.5H6A.75.75 0 0 1 6 8h1.25V6.75A.75.75 0 0 1 8 6Z" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="nn-icon-btn"
+        title={store.t("refresh")}
+        aria-label={store.t("refresh")}
+        onclick={() => void store.refresh(false)}
+      >
+        <svg class:nn-spin={store.loading} viewBox="0 0 16 16" width="14" height="14">
+          <path fill="currentColor" d="M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z" />
         </svg>
       </button>
 
@@ -211,16 +222,27 @@
     {/if}
 
     <section class="nn-nav-section">
-      <button
-        type="button"
+      <div
+        role="button"
+        tabindex="0"
+        data-no-swipe
         class="nn-tree-row nn-workspace-row"
-        aria-expanded={!workspaceCollapsed}
-        onclick={() => (workspaceCollapsed = !workspaceCollapsed)}
+        aria-expanded={!store.workspaceCollapsed}
+        onclick={(e) => {
+          e.stopPropagation();
+          store.toggleWorkspaceCollapsed();
+        }}
+        onkeydown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            store.toggleWorkspaceCollapsed();
+          }
+        }}
       >
         <span class="nn-chevron-btn" aria-hidden="true">
           <svg
             class="nn-chevron-svg"
-            class:is-collapsed={workspaceCollapsed}
+            class:is-collapsed={store.workspaceCollapsed}
             viewBox="0 0 16 16"
             width="12"
             height="12"
@@ -245,9 +267,9 @@
         {#if store.config.showNoteCount}
           <span class="nn-count-badge">{store.totalDocCount}</span>
         {/if}
-      </button>
+      </div>
 
-      {#if !workspaceCollapsed}
+      {#if !store.workspaceCollapsed}
         <div role="tree" aria-label={store.workspaceName}>
           {#if store.treeData.notebookNodes.length === 0}
             <div class="nn-empty-hint">{store.t("noOpenNotebooks")}</div>

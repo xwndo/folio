@@ -1053,3 +1053,45 @@ export function buildFileTreeDocRow(
     ial: `{: ${ialParts.join(" ")}}`,
   };
 }
+
+export function mergeSqlAndTreeRows(
+  sqlRows: RawDocRow[],
+  treeRows: RawDocRow[]
+): RawDocRow[] {
+  if (treeRows.length === 0) return sqlRows;
+  if (sqlRows.length === 0) return treeRows;
+  const merged = new Map<string, RawDocRow>();
+  for (const row of treeRows) {
+    merged.set(row.id, row);
+  }
+  for (const row of sqlRows) {
+    merged.set(row.id, row);
+  }
+  return Array.from(merged.values());
+}
+
+export function findIncompleteSqlNotebooks(
+  notebooks: SiyuanNotebook[],
+  sqlRows: RawDocRow[],
+  rootEntriesByNotebook: Map<string, Array<{ id: string }>>
+): SiyuanNotebook[] {
+  const sqlCountByNotebook = new Map<string, number>();
+  const sqlIds = new Set<string>();
+  for (const row of sqlRows) {
+    sqlIds.add(row.id);
+    sqlCountByNotebook.set(row.box, (sqlCountByNotebook.get(row.box) ?? 0) + 1);
+  }
+
+  return notebooks.filter((nb) => {
+    const count = sqlCountByNotebook.get(nb.id) ?? 0;
+    const roots = rootEntriesByNotebook.get(nb.id);
+    if (count === 0) {
+      // Probe filetree if SQL returned nothing (unless root list already proved empty)
+      return roots === undefined || roots.length > 0;
+    }
+    if (!roots || roots.length === 0) {
+      return false;
+    }
+    return roots.some((entry) => !sqlIds.has(entry.id));
+  });
+}
