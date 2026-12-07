@@ -85,6 +85,13 @@ export default class FolioPlugin extends Plugin {
         }
         this.mountedInstances.delete(rootEl);
       }
+      for (const [prevEl, prevInstance] of this.mountedInstances.entries()) {
+        if (prevEl !== rootEl) {
+          void unmount(prevInstance);
+          prevEl.classList.remove("nn-dock-host");
+          this.mountedInstances.delete(prevEl);
+        }
+      }
       const htmlEl = rootEl as HTMLElement;
       htmlEl.classList.add("nn-dock-host");
       try {
@@ -135,16 +142,10 @@ export default class FolioPlugin extends Plugin {
     });
 
     // When user disables & re-enables the plugin while SiYuan is already running,
-    // onLayoutReady() does not re-fire; check existing mobile dock container and preload.
+    // onLayoutReady() does not re-fire; ensure store initializes cleanly without
+    // touching unrelated dock elements outside init()/update().
     this.hotReloadTimer = window.setTimeout(() => {
       this.hotReloadTimer = null;
-      const dockId = `${this.name}${PLUGIN_DOCK_TYPE}`;
-      const existingDockEl = document.querySelector(
-        `[data-type="sidebar-${dockId}"], [data-type="${dockId}"]`
-      );
-      if (existingDockEl && (!this.mountedInstances.has(existingDockEl) || existingDockEl.childElementCount === 0)) {
-        mountApp(existingDockEl);
-      }
       this.store.ensureLoaded();
     }, 250);
 
