@@ -4,7 +4,7 @@
 
 # Folio (书页) — 3-Pane Folder & Note Navigator for SiYuan Note
 
-[![Release](https://img.shields.io/badge/version-v0.3.9-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
+[![Release](https://img.shields.io/badge/version-v0.4.0-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
 [![License](https://img.shields.io/badge/license-MIT-059669?style=flat-square)](./LICENSE)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.0.0-6366f1?style=flat-square)](https://b3log.org/siyuan/)
 

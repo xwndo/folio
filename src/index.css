@@ -6,7 +6,7 @@
   height: 100%;
   width: 100%;
   overflow: hidden;
-  overscroll-behavior-x: contain;
+  overscroll-behavior: contain;
   touch-action: pan-y;
   background: var(--b3-theme-background);
   color: var(--b3-theme-on-background);
@@ -19,7 +19,7 @@
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
-  overscroll-behavior-x: contain !important;
+  overscroll-behavior: contain !important;
   touch-action: pan-y !important;
   padding: 0 !important;
 }
@@ -241,7 +241,8 @@
   overflow-x: hidden;
   padding: 6px 4px 16px;
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior-x: contain;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .nn-nav-section {
@@ -525,7 +526,8 @@
   padding: 4px 8px 16px;
   outline: none;
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior-x: contain;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .nn-note-card {

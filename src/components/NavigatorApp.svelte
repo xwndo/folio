@@ -102,6 +102,7 @@
         if (el.style.minHeight) el.style.minHeight = "";
         return;
       }
+      if (el.closest(".fn__none")) return;
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0) return;
       if (rect.height < 120) {
@@ -127,20 +128,40 @@
       ensureMobileHeight();
     };
     updateWidth();
+    const rafId = window.requestAnimationFrame(() => updateWidth());
 
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        updateWidth(entry.contentRect.width);
+        if (entry.target === el) {
+          updateWidth(entry.contentRect.width);
+        } else {
+          updateWidth();
+        }
       }
     });
     observer.observe(el);
+    if (el.parentElement) {
+      observer.observe(el.parentElement);
+    }
+
+    const hostAttrObserver = el.parentElement
+      ? new MutationObserver(() => {
+          updateWidth();
+        })
+      : null;
+    if (hostAttrObserver && el.parentElement) {
+      hostAttrObserver.observe(el.parentElement, {
+        attributes: true,
+        attributeFilter: ["class", "style"],
+      });
+    }
 
     let touchStartX = 0;
     let touchStartY = 0;
     let prevTouchX = 0;
     let prevTouchTime = 0;
     let velocityX = 0;
-    let gestureState: "idle" | "undecided" | "horizontal" | "vertical" = "idle";
+    let gestureState: "idle" | "undecided" | "horizontal" | "vertical" | "passthrough" = "idle";
 
     const resetGesture = () => {
       gestureState = "idle";
@@ -158,7 +179,9 @@
         resetGesture();
         return;
       }
-      e.stopPropagation();
+      if (store.mobileView === "nav") {
+        e.stopPropagation();
+      }
       const touch = e.touches[0];
       touchStartX = touch.clientX;
       touchStartY = touch.clientY;
@@ -169,7 +192,11 @@
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (gestureState === "idle" || gestureState === "vertical") return;
+      if (gestureState === "idle" || gestureState === "passthrough") return;
+      if (gestureState === "vertical") {
+        e.stopPropagation();
+        return;
+      }
       if (!store.isSinglePaneActive || e.touches.length !== 1) {
         resetGesture();
         return;
@@ -180,15 +207,24 @@
       const dy = touch.clientY - touchStartY;
 
       if (gestureState === "undecided") {
-        e.stopPropagation();
+        if (store.mobileView === "nav") {
+          e.stopPropagation();
+        }
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+          // In list view, let left-swipe (dx < 0) bubble to SiYuan to close sidebar back to editor.
+          if (store.mobileView === "list" && dx < 0) {
+            gestureState = "passthrough";
+            isSwiping = false;
+            return;
+          }
           gestureState = "horizontal";
           isSwiping =
             (store.mobileView === "list" && dx > 0) ||
             (store.mobileView === "nav" && dx < 0);
         } else {
           gestureState = "vertical";
+          e.stopPropagation();
           return;
         }
       }
@@ -221,7 +257,10 @@
             containerWidth,
           });
         }
-      } else if (gestureState === "undecided" && store.isSinglePaneActive) {
+      } else if (
+        gestureState === "vertical" ||
+        (gestureState === "undecided" && store.mobileView === "nav" && store.isSinglePaneActive)
+      ) {
         e.stopPropagation();
       }
       resetGesture();
@@ -233,7 +272,9 @@
     el.addEventListener("touchcancel", handleTouchEnd, { passive: true });
 
     return () => {
+      window.cancelAnimationFrame(rafId);
       observer.disconnect();
+      hostAttrObserver?.disconnect();
       el.removeEventListener("touchstart", handleTouchStart);
       el.removeEventListener("touchmove", handleTouchMove);
       el.removeEventListener("touchend", handleTouchEnd);

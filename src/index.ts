@@ -32,6 +32,7 @@ export default class FolioPlugin extends Plugin {
   private mountedInstances = new Map<Element, Record<string, unknown>>();
   private settingsDialog: Dialog | null = null;
   private settingsInstance: Record<string, unknown> | null = null;
+  private hotReloadTimer: number | null = null;
 
   private handleWsMain = (event: CustomEvent<{ cmd: string; data?: { ids?: string[] } }>) => {
     const cmd = event.detail?.cmd;
@@ -123,12 +124,29 @@ export default class FolioPlugin extends Plugin {
         window.setTimeout(() => pluginStore.ensureLoaded(), 80);
       },
       update() {
+        if (this.element) {
+          mountApp(this.element);
+        }
         pluginStore.ensureLoaded();
       },
       destroy() {
         unmountApp(this.element);
       },
     });
+
+    // When user disables & re-enables the plugin while SiYuan is already running,
+    // onLayoutReady() does not re-fire; check existing mobile dock container and preload.
+    this.hotReloadTimer = window.setTimeout(() => {
+      this.hotReloadTimer = null;
+      const dockId = `${this.name}${PLUGIN_DOCK_TYPE}`;
+      const existingDockEl = document.querySelector(
+        `[data-type="sidebar-${dockId}"], [data-type="${dockId}"]`
+      );
+      if (existingDockEl && (!this.mountedInstances.has(existingDockEl) || existingDockEl.childElementCount === 0)) {
+        mountApp(existingDockEl);
+      }
+      this.store.ensureLoaded();
+    }, 250);
 
     this.addCommand({
       langKey: "cmdRevealDoc",
@@ -201,6 +219,10 @@ export default class FolioPlugin extends Plugin {
   }
 
   onunload(): void {
+    if (this.hotReloadTimer !== null) {
+      window.clearTimeout(this.hotReloadTimer);
+      this.hotReloadTimer = null;
+    }
     this.eventBus.off("ws-main", this.handleWsMain);
     this.eventBus.off("switch-protyle", this.handleProtyleChange);
     this.eventBus.off("loaded-protyle-static", this.handleProtyleChange);

@@ -162,7 +162,6 @@
       <button
         type="button"
         class="nn-chevron-btn"
-        data-no-swipe
         aria-label="Toggle"
         onclick={handleToggle}
       >
