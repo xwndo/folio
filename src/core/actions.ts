@@ -1,0 +1,587 @@
+import { confirm, Menu, openDocTreeMenu, openInputDialog } from "siyuan";
+import { FOLDER_COLOR_SWATCHES } from "./mapper";
+import type { NavigatorStore } from "./store.svelte";
+import type {
+  DocItem,
+  FolderNode,
+  NavSortOrder,
+  NoteGroupingMode,
+  SortOrder,
+  TextCountDisplay,
+} from "./types";
+
+export function promptRenameDoc(store: NavigatorStore, doc: DocItem): void {
+  openInputDialog({
+    title: store.t("renameTitle"),
+    value: doc.title,
+    confirmText: store.t("confirm"),
+    onConfirm: async (value, dialog) => {
+      const trimmed = value.trim();
+      if (!trimmed) return;
+      const ok = await store.renameDocument(doc, trimmed);
+      if (ok) {
+        dialog.destroy();
+      }
+    },
+  });
+}
+
+export function promptCreateFolder(
+  store: NavigatorStore,
+  explicitTarget?: { notebookId: string; parentDoc?: DocItem }
+): void {
+  openInputDialog({
+    title: store.t("newFolder"),
+    value: store.t("newFolderDefaultName"),
+    confirmText: store.t("confirm"),
+    onConfirm: async (value, dialog) => {
+      const trimmed = value.trim();
+      if (!trimmed) return;
+      dialog.destroy();
+      await store.createNote(trimmed, explicitTarget, true);
+    },
+  });
+}
+
+export function promptDeleteDoc(store: NavigatorStore, doc: DocItem): void {
+  if (!store.config.confirmBeforeDelete) {
+    void store.deleteDocument(doc);
+    return;
+  }
+  confirm(
+    store.t("confirmDeleteTitle"),
+    store.t("confirmDeleteDesc", { title: doc.title || store.t("untitledNote") }),
+    () => {
+      void store.deleteDocument(doc);
+    },
+    undefined,
+    true
+  );
+}
+
+export function openDocContextMenu(
+  store: NavigatorStore,
+  doc: DocItem,
+  event: MouseEvent
+): void {
+  event.preventDefault();
+  event.stopPropagation();
+
+  const menu = new Menu("nn-doc-context-menu");
+
+  menu.addItem({
+    icon: "iconFile",
+    label: store.t("openInCurrentTab"),
+    click: () => store.openDoc(doc.id, false),
+  });
+
+  menu.addItem({
+    icon: "iconSplitLR",
+    label: store.t("openInSplitRight"),
+    click: () => store.openDoc(doc.id, true),
+  });
+
+  menu.addSeparator();
+
+  menu.addItem({
+    icon: "iconPin",
+    label: doc.isPinned ? store.t("unpinNote") : store.t("pinNote"),
+    click: () => void store.togglePin(doc),
+  });
+
+  menu.addItem({
+    icon: "iconFolder",
+    label: doc.isExplicitFolder ? store.t("unmarkAsFolder") : store.t("markAsFolder"),
+    click: () => void store.toggleFolderFlag(doc),
+  });
+
+  menu.addItem({
+    icon: "iconAdd",
+    label: store.t("newSubdoc"),
+    click: () =>
+      void store.createNote(undefined, { notebookId: doc.notebookId, parentDoc: doc }, false),
+  });
+
+  menu.addSeparator();
+
+  menu.addItem({
+    icon: "iconEdit",
+    label: store.t("rename"),
+    click: () => promptRenameDoc(store, doc),
+  });
+
+  menu.addItem({
+    icon: "iconTrashcan",
+    label: store.t("delete"),
+    warning: true,
+    click: () => promptDeleteDoc(store, doc),
+  });
+
+  menu.addSeparator();
+
+  menu.addItem({
+    icon: "iconMore",
+    label: store.t("nativeDocTreeMenu"),
+    click: () => {
+      void openDocTreeMenu({
+        position: { x: event.clientX, y: event.clientY },
+        items: [{ notebookId: doc.notebookId, id: doc.id }],
+      });
+    },
+  });
+
+  menu.open({ x: event.clientX, y: event.clientY });
+}
+
+export function openFolderNodeContextMenu(
+  store: NavigatorStore,
+  node: FolderNode,
+  event: MouseEvent
+): void {
+  event.preventDefault();
+  event.stopPropagation();
+
+  const menu = new Menu("nn-folder-context-menu");
+  const parentDoc = node.docId ? store.treeData.docById.get(node.docId) : undefined;
+  const target = { notebookId: node.notebookId, parentDoc };
+
+  menu.addItem({
+    icon: "iconAdd",
+    label: store.t("newNote"),
+    click: () => void store.createNote(undefined, target, false),
+  });
+
+  menu.addItem({
+    icon: "iconFolder",
+    label: store.t("newFolder"),
+    click: () => promptCreateFolder(store, target),
+  });
+
+  if (parentDoc) {
+    menu.addSeparator();
+
+    menu.addItem({
+      icon: "iconFile",
+      label: store.t("openFolderNote"),
+      click: () => store.openDoc(parentDoc.id, false),
+    });
+
+    menu.addItem({
+      icon: "iconPin",
+      label: parentDoc.isPinned ? store.t("unpinNote") : store.t("pinNote"),
+      click: () => void store.togglePin(parentDoc),
+    });
+
+    if (parentDoc.isExplicitFolder) {
+      menu.addItem({
+        icon: "iconFolder",
+        label: store.t("unmarkAsFolder"),
+        click: () => void store.toggleFolderFlag(parentDoc),
+      });
+    }
+
+    menu.addItem({
+      icon: "iconTheme",
+      label: store.t("folderColorMenu"),
+      type: "submenu",
+      submenu: [
+        ...FOLDER_COLOR_SWATCHES.map((swatch) => ({
+          label: swatch.name,
+          iconHTML: `<span class="nn-menu-swatch" style="background:${swatch.hex}"></span>`,
+          checked: parentDoc.customColor === swatch.hex,
+          click: () => void store.setFolderColor(parentDoc, swatch.hex),
+        })),
+        {
+          type: "separator" as const,
+        },
+        {
+          label: store.t("clearColor"),
+          checked: !parentDoc.customColor,
+          click: () => void store.setFolderColor(parentDoc, ""),
+        },
+      ],
+    });
+
+    menu.addSeparator();
+
+    menu.addItem({
+      icon: "iconEdit",
+      label: store.t("rename"),
+      click: () => promptRenameDoc(store, parentDoc),
+    });
+
+    menu.addItem({
+      icon: "iconTrashcan",
+      label: store.t("delete"),
+      warning: true,
+      click: () => promptDeleteDoc(store, parentDoc),
+    });
+  }
+
+  menu.addSeparator();
+
+  const hidden = store.isNodeHidden(node.nodeId);
+  menu.addItem({
+    icon: "iconEyeoff",
+    label: hidden ? store.t("unhideItem") : store.t("hideItem"),
+    click: () => store.toggleHideNode(node.nodeId),
+  });
+
+  menu.addItem({
+    icon: "iconMore",
+    label: store.t("nativeDocTreeMenu"),
+    click: () => {
+      void openDocTreeMenu({
+        position: { x: event.clientX, y: event.clientY },
+        items: [
+          node.docId
+            ? { notebookId: node.notebookId, id: node.docId }
+            : { notebookId: node.notebookId },
+        ],
+      });
+    },
+  });
+
+  menu.open({ x: event.clientX, y: event.clientY });
+}
+
+export function promptCreateNotebook(store: NavigatorStore): void {
+  openInputDialog({
+    title: store.t("createNotebook"),
+    value: "",
+    placeholder: store.t("createNotebookPlaceholder"),
+    confirmText: store.t("confirm"),
+    onConfirm: async (value, dialog) => {
+      const trimmed = value.trim();
+      if (!trimmed) return;
+      const ok = await store.createNewNotebook(trimmed);
+      if (ok) {
+        dialog.destroy();
+      }
+    },
+  });
+}
+
+export function promptImportNotebook(store: NavigatorStore): void {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".sy.zip,.zip";
+  input.style.display = "none";
+  input.onchange = () => {
+    const file = input.files?.[0];
+    input.remove();
+    if (file) {
+      void store.importNotebookFile(file);
+    }
+  };
+  document.body.appendChild(input);
+  input.click();
+}
+
+export function promptRebuildIndex(store: NavigatorStore): void {
+  confirm(
+    store.t("rebuildIndexConfirmTitle"),
+    store.t("rebuildIndexConfirmDesc"),
+    () => {
+      void store.triggerRebuildIndex();
+    }
+  );
+}
+
+export function openNavMoreMenu(
+  store: NavigatorStore,
+  anchorEl: HTMLElement,
+  event?: MouseEvent
+): void {
+  event?.preventDefault();
+  event?.stopPropagation();
+  const rect = anchorEl.getBoundingClientRect();
+  const menu = new Menu("nn-nav-more-menu");
+  if (menu.isOpen) return;
+
+  menu.addItem({
+    icon: "iconAdd",
+    label: store.t("createNotebook"),
+    click: () => promptCreateNotebook(store),
+  });
+
+  menu.addItem({
+    icon: "iconUpload",
+    label: store.t("importNotebook"),
+    click: () => promptImportNotebook(store),
+  });
+
+  menu.addItem({
+    icon: "iconRefresh",
+    label: store.t("rebuildIndex"),
+    click: () => promptRebuildIndex(store),
+  });
+
+  const navSortOptions: Array<{ value: NavSortOrder; labelKey: string }> = [
+    { value: "custom", labelKey: "navSortCustom" },
+    { value: "name-asc", labelKey: "navSortNameAsc" },
+    { value: "name-desc", labelKey: "navSortNameDesc" },
+    { value: "updated-desc", labelKey: "navSortUpdatedDesc" },
+    { value: "count-desc", labelKey: "navSortCountDesc" },
+  ];
+
+  menu.addItem({
+    icon: "iconSort",
+    label: store.t("navSortBy"),
+    type: "submenu",
+    submenu: navSortOptions.map((opt) => ({
+      label: store.t(opt.labelKey),
+      checked: store.config.navSortBy === opt.value,
+      click: () => store.setNavSortBy(opt.value),
+    })),
+  });
+
+  menu.addSeparator();
+
+  if (store.activeDocId) {
+    menu.addItem({
+      icon: "iconFocus",
+      label: store.t("revealActiveDoc"),
+      click: () => {
+        if (store.activeDocId) store.revealDoc(store.activeDocId);
+      },
+    });
+  }
+
+  menu.addItem({
+    icon: "iconRefresh",
+    label: store.t("refresh"),
+    click: () => void store.refresh(false),
+  });
+
+  menu.addItem({
+    icon: "iconSettings",
+    label: store.t("openSettings"),
+    click: () => store.plugin.openSetting(),
+  });
+
+  menu.open({ x: rect.left, y: rect.bottom + 4 });
+}
+
+export function openSortMenu(
+  store: NavigatorStore,
+  anchorEl: HTMLElement,
+  event?: MouseEvent
+): void {
+  event?.preventDefault();
+  event?.stopPropagation();
+  const rect = anchorEl.getBoundingClientRect();
+  const menu = new Menu("nn-sort-menu");
+  if (menu.isOpen) return;
+  const options: Array<{ value: SortOrder; labelKey: string }> = [
+    { value: "updated-desc", labelKey: "sortUpdatedDesc" },
+    { value: "updated-asc", labelKey: "sortUpdatedAsc" },
+    { value: "created-desc", labelKey: "sortCreatedDesc" },
+    { value: "created-asc", labelKey: "sortCreatedAsc" },
+    { value: "title-asc", labelKey: "sortTitleAsc" },
+    { value: "title-desc", labelKey: "sortTitleDesc" },
+  ];
+
+  for (const opt of options) {
+    menu.addItem({
+      label: store.t(opt.labelKey),
+      checked: store.config.sortBy === opt.value,
+      click: () => store.setSortBy(opt.value),
+    });
+  }
+
+  menu.open({ x: rect.left, y: rect.bottom + 4 });
+}
+
+export function openViewOptionsMenu(
+  store: NavigatorStore,
+  anchorEl: HTMLElement,
+  event?: MouseEvent
+): void {
+  event?.preventDefault();
+  event?.stopPropagation();
+  const rect = anchorEl.getBoundingClientRect();
+  const menu = new Menu("nn-view-options-menu");
+  if (menu.isOpen) return;
+
+  menu.addItem({
+    label: store.t("listModeStandard"),
+    checked: store.config.listMode === "standard",
+    click: () => store.setListMode("standard"),
+  });
+  menu.addItem({
+    label: store.t("listModeCompact"),
+    checked: store.config.listMode === "compact",
+    click: () => store.setListMode("compact"),
+  });
+
+  menu.addSeparator();
+
+  menu.addItem({
+    label: store.t("groupingFolder"),
+    checked: store.config.noteGrouping === "folder",
+    click: () => store.setNoteGrouping("folder"),
+  });
+  menu.addItem({
+    label: store.t("groupingDate"),
+    checked: store.config.noteGrouping === "date",
+    click: () => store.setNoteGrouping("date"),
+  });
+  menu.addItem({
+    label: store.t("groupingNone"),
+    checked: store.config.noteGrouping === "none",
+    click: () => store.setNoteGrouping("none"),
+  });
+
+  menu.addSeparator();
+
+  const items: Array<{
+    key:
+      | "showPreview"
+      | "showFeatureImage"
+      | "showTaskProgress"
+      | "showDate"
+      | "showTags"
+      | "showFolderNoteBanner"
+      | "autoRevealActiveDoc";
+    labelKey: string;
+  }> = [
+    { key: "showPreview", labelKey: "showPreview" },
+    { key: "showFeatureImage", labelKey: "settingShowFeatureImage" },
+    { key: "showTaskProgress", labelKey: "settingTaskProgress" },
+    { key: "showDate", labelKey: "showDate" },
+    { key: "showTags", labelKey: "showTags" },
+    { key: "showFolderNoteBanner", labelKey: "showFolderNoteBanner" },
+    { key: "autoRevealActiveDoc", labelKey: "autoRevealActiveDoc" },
+  ];
+
+  for (const item of items) {
+    menu.addItem({
+      label: store.t(item.labelKey),
+      checked: store.config[item.key],
+      click: () => store.toggleViewOption(item.key),
+    });
+  }
+
+  menu.addSeparator();
+
+  menu.addItem({
+    icon: "iconSettings",
+    label: store.t("openFullSettings"),
+    click: () => store.plugin.openSetting(),
+  });
+
+  menu.open({ x: rect.left, y: rect.bottom + 4 });
+}
+
+export function openAppearanceMenu(
+  store: NavigatorStore,
+  anchorEl: HTMLElement,
+  event?: MouseEvent
+): void {
+  event?.preventDefault();
+  event?.stopPropagation();
+  const rect = anchorEl.getBoundingClientRect();
+  const menu = new Menu("nn-appearance-menu");
+  if (menu.isOpen) return;
+  const effective = store.effectiveAppearance;
+
+  menu.addItem({
+    icon: "iconTheme",
+    label: store.t("appearanceSection"),
+    type: "readonly",
+  });
+
+  menu.addItem({
+    icon: "iconList",
+    label: `${store.t("listModeStandard")}${store.config.listMode === "standard" ? store.t("defaultBadge") : ""}`,
+    checked: effective.mode === "standard",
+    click: () => store.setCurrentAppearancePatch({ mode: "standard" }),
+  });
+
+  menu.addItem({
+    icon: "iconAlignLeft",
+    label: `${store.t("listModeCompact")}${store.config.listMode === "compact" ? store.t("defaultBadge") : ""}`,
+    checked: effective.mode === "compact",
+    click: () => store.setCurrentAppearancePatch({ mode: "compact" }),
+  });
+
+  menu.addSeparator();
+
+  menu.addItem({
+    icon: "iconFile",
+    label: store.t("fileDisplaySection"),
+    type: "readonly",
+  });
+
+  menu.addItem({
+    icon: "iconAlignLeft",
+    label: `${store.t("titleRowsLabel")}: ${effective.titleRows}`,
+    type: "submenu",
+    submenu: ([1, 2, 3] as const).map((rows) => ({
+      label: String(rows),
+      checked: effective.titleRows === rows,
+      click: () => store.setCurrentAppearancePatch({ titleRows: rows }),
+    })),
+  });
+
+  const textCountLabelMap: Record<TextCountDisplay, string> = {
+    none: store.t("textCountNone"),
+    chars: store.t("textCountChars"),
+    words: store.t("textCountWords"),
+  };
+
+  menu.addItem({
+    icon: "iconInfo",
+    label: `${store.t("textCountLabel")}: ${textCountLabelMap[effective.textCount]}`,
+    type: "submenu",
+    submenu: (["none", "chars", "words"] as const).map((mode) => ({
+      label: textCountLabelMap[mode],
+      checked: effective.textCount === mode,
+      click: () => store.setCurrentAppearancePatch({ textCount: mode }),
+    })),
+  });
+
+  const groupingLabelMap: Record<NoteGroupingMode, string> = {
+    folder: store.t("groupingFolder"),
+    date: store.t("groupingDate"),
+    none: store.t("groupingNone"),
+  };
+
+  menu.addItem({
+    icon: "iconList",
+    label: `${store.t("settingNoteGrouping")}: ${groupingLabelMap[store.config.noteGrouping]}`,
+    type: "submenu",
+    submenu: (["folder", "date", "none"] as const).map((mode) => ({
+      label: groupingLabelMap[mode],
+      checked: store.config.noteGrouping === mode,
+      click: () => store.setNoteGrouping(mode),
+    })),
+  });
+
+  menu.addSeparator();
+
+  if (store.selection.kind === "notebook" || store.selection.kind === "folder") {
+    menu.addItem({
+      icon: "iconFolder",
+      label: store.t("resetSubfolderAppearances"),
+      click: () => store.resetSubfolderAppearances(),
+    });
+  }
+
+  menu.addItem({
+    icon: "iconRefresh",
+    label: store.t("resetAppearance"),
+    click: () => store.resetCurrentAppearance(),
+  });
+
+  menu.addSeparator();
+
+  menu.addItem({
+    icon: "iconSettings",
+    label: store.t("openFullSettings"),
+    click: () => store.plugin.openSetting(),
+  });
+
+  menu.open({ x: rect.left, y: rect.bottom + 4 });
+}

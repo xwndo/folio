@@ -1,0 +1,852 @@
+import { describe, it, expect } from "vitest";
+import {
+  buildDocItems,
+  buildHybridTree,
+  buildTagTree,
+  clampSwipeDelta,
+  computeSinglePaneProgress,
+  countTextStats,
+  decideSwipeTarget,
+  escapeSqlString,
+  extractFirstMarkdownImage,
+  extractTitleImgUrl,
+  filterNotebookRootDocs,
+  filterOutDeletedRows,
+  flattenVisibleGroupedNotes,
+  formatRelativeTime,
+  formatSiyuanIcon,
+  getDateActivityMap,
+  getGroupedNotesForSelection,
+  getNotesForSelection,
+  getWorkspaceName,
+  groupNotesByDate,
+  parseDocPath,
+  parseIal,
+  parseTags,
+  resolveFolderAppearance,
+  stripMarkdownForPreview,
+  updateIalAttr,
+} from "../core/mapper";
+import { DEFAULT_CONFIG, type RawDocRow, type SiyuanNotebook } from "../core/types";
+
+describe("parseIal", () => {
+  it("parses SiYuan IAL attributes including custom flags", () => {
+    const ial = '{: id="20240101120000-abc" updated="20240102100000" icon="1f4c1" custom-nn-pinned="1" custom-nn-folder="1"}';
+    expect(parseIal(ial)).toEqual({
+      id: "20240101120000-abc",
+      updated: "20240102100000",
+      icon: "1f4c1",
+      "custom-nn-pinned": "1",
+      "custom-nn-folder": "1",
+    });
+  });
+
+  it("handles undefined or empty strings", () => {
+    expect(parseIal(undefined)).toEqual({});
+    expect(parseIal("")).toEqual({});
+  });
+});
+
+describe("formatSiyuanIcon", () => {
+  it("converts hex codepoints and compound emojis", () => {
+    expect(formatSiyuanIcon("1f4c1")).toEqual({ type: "emoji", value: "📁" });
+    expect(formatSiyuanIcon("1f468-200d-1f4bb")).toEqual({ type: "emoji", value: "👨‍💻" });
+  });
+
+  it("handles image paths and empty icons", () => {
+    expect(formatSiyuanIcon("custom/logo.png")).toEqual({ type: "image", value: "custom/logo.png" });
+    expect(formatSiyuanIcon("")).toEqual({ type: "none", value: "" });
+  });
+});
+
+describe("parseDocPath", () => {
+  it("extracts docId, parentDocId, depth and ancestorIds", () => {
+    expect(parseDocPath("/20240101-root.sy")).toEqual({
+      docId: "20240101-root",
+      parentDocId: null,
+      depth: 0,
+      ancestorIds: [],
+    });
+
+    expect(parseDocPath("/20240101-root/20240102-sub/20240103-leaf.sy")).toEqual({
+      docId: "20240103-leaf",
+      parentDocId: "20240102-sub",
+      depth: 2,
+      ancestorIds: ["20240101-root", "20240102-sub"],
+    });
+  });
+});
+
+describe("parseTags & stripMarkdownForPreview", () => {
+  it("parses hierarchical SiYuan tags cleanly", () => {
+    expect(parseTags("#work/project# #reading# #work/project#")).toEqual([
+      "work/project",
+      "reading",
+    ]);
+  });
+
+  it("strips markdown syntax and block references for preview snippets", () => {
+    const raw = '## 标题\n- [x] 完成 ((20240101-aaa "需求文档")) 和 [链接](https://example.com) **加粗**';
+    expect(stripMarkdownForPreview(raw, 80)).toBe("标题 完成 需求文档 和 链接 加粗");
+  });
+});
+
+describe("buildHybridTree & getNotesForSelection", () => {
+  const notebooks: SiyuanNotebook[] = [
+    { id: "nb-work", name: "工作区", icon: "1f4bc", sort: 1, closed: false },
+    { id: "nb-closed", name: "已关闭", icon: "", sort: 2, closed: true },
+  ];
+
+  const rows: RawDocRow[] = [
+    {
+      id: "doc-folder-a",
+      box: "nb-work",
+      path: "/doc-folder-a.sy",
+      hpath: "/项目规划",
+      content: "项目规划",
+      tag: "#work#",
+      created: "20260101090000",
+      updated: "20260105090000",
+      ial: '{: id="doc-folder-a" updated="20260105090000"}',
+    },
+    {
+      id: "doc-child-1",
+      box: "nb-work",
+      path: "/doc-folder-a/doc-child-1.sy",
+      hpath: "/项目规划/里程碑",
+      content: "里程碑",
+      tag: "#work/milestone#",
+      created: "20260102090000",
+      updated: "20260106100000",
+      ial: '{: id="doc-child-1" custom-nn-pinned="1"}',
+    },
+    {
+      id: "doc-child-2",
+      box: "nb-work",
+      path: "/doc-folder-a/doc-child-2.sy",
+      hpath: "/项目规划/会议记录",
+      content: "会议记录",
+      tag: "#work#",
+      created: "20260103090000",
+      updated: "20260107100000",
+      ial: '{: id="doc-child-2"}',
+    },
+    {
+      id: "doc-grandchild",
+      box: "nb-work",
+      path: "/doc-folder-a/doc-child-2/doc-grandchild.sy",
+      hpath: "/项目规划/会议记录/周会",
+      content: "周会",
+      tag: "#meeting#",
+      created: "20260104090000",
+      updated: "20260108100000",
+      ial: '{: id="doc-grandchild"}',
+    },
+    {
+      id: "doc-empty-folder",
+      box: "nb-work",
+      path: "/doc-empty-folder.sy",
+      hpath: "/归档目录",
+      content: "归档目录",
+      created: "20260101080000",
+      updated: "20260101080000",
+      ial: '{: id="doc-empty-folder" custom-nn-folder="1"}',
+    },
+    {
+      id: "doc-standalone",
+      box: "nb-work",
+      path: "/doc-standalone.sy",
+      hpath: "/随手记",
+      content: "随手记",
+      created: "20260109090000",
+      updated: "20260109090000",
+      ial: '{: id="doc-standalone"}',
+    },
+  ];
+
+  const previews = new Map<string, string>([
+    ["doc-child-1:20260106100000:11", "Q1 目标拆解"],
+    ["doc-standalone:20260109090000:11", "临时记录灵感"],
+  ]);
+
+  const docs = buildDocItems(rows, { previewMap: previews });
+
+  it("builds hybrid tree with parent docs and explicit folder markers", () => {
+    const { notebookNodes } = buildHybridTree(notebooks, docs);
+    expect(notebookNodes).toHaveLength(1);
+    const workNb = notebookNodes[0];
+    expect(workNb.name).toBe("工作区");
+    expect(workNb.totalNoteCount).toBe(6);
+
+    // Only doc-folder-a (has children) and doc-empty-folder (custom-nn-folder=1) appear as folders;
+    // doc-standalone has 0 children and no folder marker so it stays a leaf note.
+    const folderIds = workNb.children.map((c) => c.nodeId);
+    expect(folderIds).toContain("doc-folder-a");
+    expect(folderIds).toContain("doc-empty-folder");
+    expect(folderIds).not.toContain("doc-standalone");
+
+    const folderA = workNb.children.find((c) => c.nodeId === "doc-folder-a")!;
+    expect(folderA.directNoteCount).toBe(2);
+    expect(folderA.totalNoteCount).toBe(3);
+    expect(folderA.children.map((c) => c.nodeId)).toEqual(["doc-child-2"]);
+  });
+
+  it("filters direct vs recursive children and exposes folderNote", () => {
+    const directRes = getNotesForSelection(
+      docs,
+      { kind: "folder", notebookId: "nb-work", docId: "doc-folder-a", path: "/doc-folder-a.sy" },
+      { includeSubdocs: false, searchQuery: "", sortBy: "updated-desc" }
+    );
+    expect(directRes.folderNote?.id).toBe("doc-folder-a");
+    // Pinned doc-child-1 floats above doc-child-2 even though doc-child-2 is newer
+    expect(directRes.notes.map((d) => d.id)).toEqual(["doc-child-1", "doc-child-2"]);
+    expect(directRes.notes[0].preview).toBe("Q1 目标拆解");
+
+    const recursiveRes = getNotesForSelection(
+      docs,
+      { kind: "folder", notebookId: "nb-work", docId: "doc-folder-a", path: "/doc-folder-a.sy" },
+      { includeSubdocs: true, searchQuery: "", sortBy: "updated-desc" }
+    );
+    expect(recursiveRes.notes.map((d) => d.id)).toEqual([
+      "doc-child-1",
+      "doc-grandchild",
+      "doc-child-2",
+    ]);
+  });
+
+  it("builds nested tag tree and supports prefix filtering", () => {
+    const tagTree = buildTagTree(docs);
+    const workTag = tagTree.find((t) => t.name === "work")!;
+    expect(workTag.count).toBe(3);
+    expect(workTag.children[0]).toMatchObject({
+      name: "milestone",
+      fullPath: "work/milestone",
+      count: 1,
+    });
+
+    const filtered = getNotesForSelection(
+      docs,
+      { kind: "tag", tag: "work" },
+      { includeSubdocs: false, searchQuery: "", sortBy: "title-asc" }
+    );
+    expect(filtered.notes.map((d) => d.id)).toContain("doc-child-1");
+    expect(filtered.notes.map((d) => d.id)).toContain("doc-folder-a");
+  });
+
+  it("filters by search query across title, preview, and tags", () => {
+    const res = getNotesForSelection(
+      docs,
+      { kind: "all" },
+      { includeSubdocs: true, searchQuery: "灵感", sortBy: "updated-desc" }
+    );
+    expect(res.notes.map((d) => d.id)).toEqual(["doc-standalone"]);
+  });
+});
+
+describe("formatRelativeTime & escapeSqlString", () => {
+  it("formats SiYuan 14-digit timestamps cleanly", () => {
+    const now = new Date(2026, 11, 7, 15, 0, 0); // 2026-12-07
+    expect(formatRelativeTime("20261207113000", now)).toBe("11:30");
+    expect(formatRelativeTime("20261206091500", now)).toBe("昨天 09:15");
+    expect(formatRelativeTime("20261101120000", now)).toBe("11-01");
+    expect(formatRelativeTime("20250510120000", now)).toBe("2025-05-10");
+  });
+
+  it("escapes SQL single quotes", () => {
+    expect(escapeSqlString("it's a 'test'")).toBe("it''s a ''test''");
+  });
+});
+
+describe("filterOutDeletedRows & updateIalAttr", () => {
+  const sampleRows: RawDocRow[] = [
+    {
+      id: "doc-parent",
+      box: "nb-1",
+      path: "/doc-parent.sy",
+      hpath: "/父文档",
+      content: "父文档",
+      created: "20261207100000",
+      updated: "20261207100000",
+    },
+    {
+      id: "doc-child",
+      box: "nb-1",
+      path: "/doc-parent/doc-child.sy",
+      hpath: "/父文档/子文档",
+      content: "子文档",
+      created: "20261207100100",
+      updated: "20261207100100",
+    },
+    {
+      id: "doc-grandchild",
+      box: "nb-1",
+      path: "/doc-parent/doc-child/doc-grandchild.sy",
+      hpath: "/父文档/子文档/孙文档",
+      content: "孙文档",
+      created: "20261207100200",
+      updated: "20261207100200",
+    },
+    {
+      id: "doc-other",
+      box: "nb-1",
+      path: "/doc-other.sy",
+      hpath: "/独立文档",
+      content: "独立文档",
+      created: "20261207100300",
+      updated: "20261207100300",
+    },
+  ];
+
+  it("removes deleted leaf documents", () => {
+    const res = filterOutDeletedRows(sampleRows, new Set(["doc-other"]));
+    expect(res.map((r) => r.id)).toEqual(["doc-parent", "doc-child", "doc-grandchild"]);
+  });
+
+  it("removes deleted folder documents along with all descendants", () => {
+    const res = filterOutDeletedRows(sampleRows, new Set(["doc-parent"]));
+    expect(res.map((r) => r.id)).toEqual(["doc-other"]);
+  });
+
+  it("adds, updates, and removes IAL attributes cleanly", () => {
+    const added = updateIalAttr('{: id="doc-1"}', "custom-nn-pinned", "1");
+    expect(parseIal(added)).toEqual({ id: "doc-1", "custom-nn-pinned": "1" });
+
+    const updated = updateIalAttr(added, "custom-nn-folder", "1");
+    expect(parseIal(updated)).toEqual({
+      id: "doc-1",
+      "custom-nn-pinned": "1",
+      "custom-nn-folder": "1",
+    });
+
+    const removed = updateIalAttr(updated, "custom-nn-pinned", "");
+    expect(parseIal(removed)).toEqual({ id: "doc-1", "custom-nn-folder": "1" });
+  });
+});
+
+describe("getGroupedNotesForSelection & flattenVisibleGroupedNotes", () => {
+  const rows: RawDocRow[] = [
+    {
+      id: "leaf-top",
+      box: "nb-1",
+      path: "/leaf-top.sy",
+      hpath: "/顶层文档",
+      content: "顶层文档",
+      created: "20261207090000",
+      updated: "20261207090000",
+    },
+    {
+      id: "dir-2",
+      box: "nb-1",
+      path: "/dir-2.sy",
+      hpath: "/2.基金",
+      content: "2.基金",
+      created: "20261207090100",
+      updated: "20261207090100",
+    },
+    {
+      id: "dir-1",
+      box: "nb-1",
+      path: "/dir-1.sy",
+      hpath: "/1.基础",
+      content: "1.基础",
+      created: "20261207090200",
+      updated: "20261207090200",
+    },
+    {
+      id: "dir-1-note",
+      box: "nb-1",
+      path: "/dir-1/dir-1-note.sy",
+      hpath: "/1.基础/基础概念",
+      content: "基础概念",
+      created: "20261207090300",
+      updated: "20261207090300",
+    },
+    {
+      id: "dir-1-sub",
+      box: "nb-1",
+      path: "/dir-1/dir-1-sub.sy",
+      hpath: "/1.基础/进阶",
+      content: "进阶",
+      created: "20261207090400",
+      updated: "20261207090400",
+    },
+    {
+      id: "dir-1-sub-leaf",
+      box: "nb-1",
+      path: "/dir-1/dir-1-sub/dir-1-sub-leaf.sy",
+      hpath: "/1.基础/进阶/定投策略",
+      content: "定投策略",
+      created: "20261207090500",
+      updated: "20261207090500",
+    },
+    {
+      id: "dir-2-note",
+      box: "nb-1",
+      path: "/dir-2/dir-2-note.sy",
+      hpath: "/2.基金/基金基础",
+      content: "基金基础",
+      created: "20261207090600",
+      updated: "20261207090600",
+    },
+  ];
+
+  const groupedDocs = buildDocItems(rows);
+
+  it("groups multi-level subfolders recursively in natural order", () => {
+    const res = getGroupedNotesForSelection(
+      groupedDocs,
+      { kind: "notebook", notebookId: "nb-1" },
+      { searchQuery: "", sortBy: "updated-desc" }
+    );
+
+    expect(res.directNotes.map((d) => d.id)).toEqual(["leaf-top"]);
+    expect(res.groups.map((g) => g.folder.title)).toEqual(["1.基础", "2.基金"]);
+    expect(res.totalCount).toBe(4);
+
+    const group1 = res.groups[0];
+    expect(group1.totalNoteCount).toBe(2);
+    expect(group1.notes.map((d) => d.id)).toEqual(["dir-1-note"]);
+    expect(group1.subgroups.map((sg) => sg.folder.title)).toEqual(["进阶"]);
+    expect(group1.subgroups[0].notes.map((d) => d.id)).toEqual(["dir-1-sub-leaf"]);
+  });
+
+  it("prunes non-matching groups when searching", () => {
+    const res = getGroupedNotesForSelection(
+      groupedDocs,
+      { kind: "notebook", notebookId: "nb-1" },
+      { searchQuery: "定投", sortBy: "updated-desc" }
+    );
+
+    expect(res.directNotes).toHaveLength(0);
+    expect(res.groups.map((g) => g.folder.id)).toEqual(["dir-1"]);
+    expect(res.groups[0].subgroups.map((g) => g.folder.id)).toEqual(["dir-1-sub"]);
+    expect(res.totalCount).toBe(1);
+  });
+
+  it("flattens visible notes respecting collapsed state unless forced open", () => {
+    const res = getGroupedNotesForSelection(
+      groupedDocs,
+      { kind: "notebook", notebookId: "nb-1" },
+      { searchQuery: "", sortBy: "updated-desc" }
+    );
+
+    const collapsed = flattenVisibleGroupedNotes(
+      res.directNotes,
+      res.groups,
+      new Set(["dir-1"]),
+      false
+    );
+    expect(collapsed.map((d) => d.id)).toEqual(["leaf-top", "dir-2-note"]);
+
+    const expanded = flattenVisibleGroupedNotes(
+      res.directNotes,
+      res.groups,
+      new Set(["dir-1"]),
+      true
+    );
+    expect(expanded.map((d) => d.id)).toEqual([
+      "leaf-top",
+      "dir-1-note",
+      "dir-1-sub-leaf",
+      "dir-2-note",
+    ]);
+  });
+
+  it("sorts left navigation notebooks and folders by navSortBy", () => {
+    const nbs: SiyuanNotebook[] = [
+      { id: "nb-a", name: "Alpha", icon: "", sort: 2, closed: false },
+      { id: "nb-b", name: "Beta", icon: "", sort: 1, closed: false },
+    ];
+    const testDocs = buildDocItems([
+      {
+        id: "a1",
+        box: "nb-a",
+        path: "/a1.sy",
+        hpath: "/A1",
+        content: "A1",
+        created: "20261201000000",
+        updated: "20261201000000",
+      },
+      {
+        id: "b1",
+        box: "nb-b",
+        path: "/b1.sy",
+        hpath: "/B1",
+        content: "B1",
+        created: "20261202000000",
+        updated: "20261205000000",
+      },
+      {
+        id: "b2",
+        box: "nb-b",
+        path: "/b2.sy",
+        hpath: "/B2",
+        content: "B2",
+        created: "20261202000000",
+        updated: "20261202000000",
+      },
+    ]);
+
+    expect(buildHybridTree(nbs, testDocs, "custom").notebookNodes.map((n) => n.name)).toEqual([
+      "Beta",
+      "Alpha",
+    ]);
+    expect(buildHybridTree(nbs, testDocs, "name-asc").notebookNodes.map((n) => n.name)).toEqual([
+      "Alpha",
+      "Beta",
+    ]);
+    expect(buildHybridTree(nbs, testDocs, "name-desc").notebookNodes.map((n) => n.name)).toEqual([
+      "Beta",
+      "Alpha",
+    ]);
+    expect(
+      buildHybridTree(nbs, testDocs, "count-desc").notebookNodes.map((n) => n.notebookId)
+    ).toEqual(["nb-b", "nb-a"]);
+    expect(
+      buildHybridTree(nbs, testDocs, "updated-desc").notebookNodes.map((n) => n.notebookId)
+    ).toEqual(["nb-b", "nb-a"]);
+  });
+
+  it("extracts title-img and markdown feature images cleanly", () => {
+    const ial = '{: id="d1" title-img="background-image:url(&quot;assets/cover-123.png&quot;);"}';
+    expect(extractTitleImgUrl(ial)).toBe("assets/cover-123.png");
+    expect(extractTitleImgUrl('{: title-img="linear-gradient(to right, #000, #fff)"}')).toBeNull();
+
+    expect(extractFirstMarkdownImage('hello ![pic](assets/a.jpg "cap") world')).toBe("assets/a.jpg");
+    expect(extractFirstMarkdownImage("no image here")).toBeNull();
+  });
+
+  it("filters untagged docs and groups notes by date buckets", () => {
+    const now = new Date(2026, 11, 7, 15, 0, 0);
+    const items = buildDocItems([
+      {
+        id: "p1",
+        box: "nb",
+        path: "/p1.sy",
+        hpath: "/Pinned",
+        content: "Pinned",
+        created: "20261101100000",
+        updated: "20261101100000",
+        ial: '{: custom-nn-pinned="1"}',
+      },
+      {
+        id: "t1",
+        box: "nb",
+        path: "/t1.sy",
+        hpath: "/Today",
+        content: "Today",
+        tag: "#work#",
+        created: "20261207090000",
+        updated: "20261207090000",
+      },
+      {
+        id: "y1",
+        box: "nb",
+        path: "/y1.sy",
+        hpath: "/Yesterday",
+        content: "Yesterday",
+        created: "20261206090000",
+        updated: "20261206090000",
+      },
+      {
+        id: "w1",
+        box: "nb",
+        path: "/w1.sy",
+        hpath: "/Week",
+        content: "Week",
+        created: "20261202090000",
+        updated: "20261202090000",
+      },
+      {
+        id: "m1",
+        box: "nb",
+        path: "/m1.sy",
+        hpath: "/Older",
+        content: "Older",
+        created: "20260901090000",
+        updated: "20260901090000",
+      },
+    ]);
+
+    const untagged = getNotesForSelection(
+      items,
+      { kind: "untagged" },
+      { includeSubdocs: true, searchQuery: "", sortBy: "updated-desc" }
+    );
+    expect(untagged.notes.map((n) => n.id)).toEqual(["p1", "y1", "w1", "m1"]);
+
+    const allSorted = getNotesForSelection(
+      items,
+      { kind: "all" },
+      { includeSubdocs: true, searchQuery: "", sortBy: "updated-desc" }
+    );
+    const groups = groupNotesByDate(allSorted.notes, "updated-desc", now);
+    expect(groups.map((g) => g.key)).toEqual(["pinned", "today", "yesterday", "last7", "2026-09"]);
+  });
+
+  it("resolves per-folder appearance overrides, date filter, hidden items & text stats", () => {
+    const cfg = {
+      ...DEFAULT_CONFIG,
+      listMode: "standard" as const,
+      fileNameRows: 1 as const,
+      textCountDisplay: "chars" as const,
+      folderAppearances: {
+        "doc-folder": { mode: "compact" as const, titleRows: 2 as const, textCount: "words" as const },
+      },
+    };
+    expect(resolveFolderAppearance(cfg, "doc-folder")).toEqual({
+      mode: "compact",
+      titleRows: 2,
+      previewRows: 2,
+      textCount: "words",
+      hasOverride: true,
+    });
+    expect(resolveFolderAppearance(cfg, "other")).toEqual({
+      mode: "standard",
+      titleRows: 1,
+      previewRows: 2,
+      textCount: "chars",
+      hasOverride: false,
+    });
+
+    const nbs: SiyuanNotebook[] = [{ id: "nb1", name: "Main", icon: "", sort: 0, closed: false }];
+    const hiddenSample = buildDocItems([
+      {
+        id: "h-dir",
+        box: "nb1",
+        path: "/h-dir.sy",
+        hpath: "/Hidden",
+        content: "Hidden",
+        created: "20261207080000",
+        updated: "20261207080000",
+        ial: '{: custom-nn-folder="1"}',
+      },
+      {
+        id: "v-dir",
+        box: "nb1",
+        path: "/v-dir.sy",
+        hpath: "/Visible",
+        content: "Visible",
+        created: "20261206080000",
+        updated: "20261207080000",
+        ial: '{: custom-nn-folder="1"}',
+      },
+    ]);
+
+    expect(
+      buildHybridTree(nbs, hiddenSample, "custom", new Set(["h-dir"]), false).notebookNodes[0].children.map(
+        (c) => c.nodeId
+      )
+    ).toEqual(["v-dir"]);
+    expect(
+      buildHybridTree(nbs, hiddenSample, "custom", new Set(["h-dir"]), true).notebookNodes[0].children.map(
+        (c) => c.nodeId
+      )
+    ).toEqual(["h-dir", "v-dir"]);
+
+    const actMap = getDateActivityMap(hiddenSample);
+    expect(actMap.get("2026-12-07")).toBe(2);
+    expect(actMap.get("2026-12-06")).toBe(1);
+
+    const byDate = getNotesForSelection(
+      hiddenSample,
+      { kind: "date", dateKey: "2026-12-06" },
+      { includeSubdocs: true, searchQuery: "", sortBy: "updated-desc" }
+    );
+    expect(byDate.notes.map((d) => d.id)).toEqual(["v-dir"]);
+
+    expect(countTextStats("你好 hello world")).toEqual({ chars: 12, words: 4 });
+  });
+});
+
+describe("getWorkspaceName", () => {
+  it("extracts folder name from Windows, POSIX, trailing slash, and empty paths", () => {
+    expect(getWorkspaceName("D:\\notes\\my-workspace")).toBe("my-workspace");
+    expect(getWorkspaceName("D:\\notes\\my-workspace\\\\")).toBe("my-workspace");
+    expect(getWorkspaceName("/Users/demo/obnotes/")).toBe("obnotes");
+    expect(getWorkspaceName("   ", "Fallback")).toBe("Fallback");
+    expect(getWorkspaceName(undefined, "默认空间")).toBe("默认空间");
+  });
+});
+
+describe("filterNotebookRootDocs", () => {
+  it("excludes top-level leaf docs matching notebook name while keeping others", () => {
+    const notebooks: SiyuanNotebook[] = [
+      { id: "nb-work", name: "工作笔记", icon: "", sort: 0, closed: false },
+      { id: "nb-proj", name: "Project", icon: "", sort: 1, closed: false },
+    ];
+    const rows: RawDocRow[] = [
+      {
+        id: "root-same",
+        box: "nb-work",
+        path: "/root-same.sy",
+        hpath: "/工作笔记",
+        content: "工作笔记 ",
+        tag: "",
+        created: "20230211120000",
+        updated: "20230211120000",
+        ial: "",
+      },
+      {
+        id: "root-other",
+        box: "nb-work",
+        path: "/root-other.sy",
+        hpath: "/导航页",
+        content: "导航页",
+        tag: "",
+        created: "20230211120000",
+        updated: "20230211120000",
+        ial: "",
+      },
+      {
+        id: "nested-same",
+        box: "nb-work",
+        path: "/root-other/nested-same.sy",
+        hpath: "/导航页/工作笔记",
+        content: "工作笔记",
+        tag: "",
+        created: "20230211120000",
+        updated: "20230211120000",
+        ial: "",
+      },
+      {
+        id: "root-parent-same",
+        box: "nb-proj",
+        path: "/root-parent-same.sy",
+        hpath: "/project",
+        content: "project",
+        tag: "",
+        created: "20230211120000",
+        updated: "20230211120000",
+        ial: "",
+      },
+      {
+        id: "child-in-proj",
+        box: "nb-proj",
+        path: "/root-parent-same/child-in-proj.sy",
+        hpath: "/project/子文档",
+        content: "子文档",
+        tag: "",
+        created: "20230211120000",
+        updated: "20230211120000",
+        ial: "",
+      },
+    ];
+
+    const docs = buildDocItems(rows);
+    const filtered = filterNotebookRootDocs(docs, notebooks);
+    expect(filtered.map((d) => d.id)).toEqual([
+      "root-other",
+      "nested-same",
+      "root-parent-same",
+      "child-in-proj",
+    ]);
+  });
+});
+
+describe("flattenVisibleGroupedNotes", () => {
+  it("skips directNotes when directGroupId is collapsed unless forceExpandAll is true", () => {
+    const docs = buildDocItems([
+      {
+        id: "d1",
+        box: "nb1",
+        path: "/d1.sy",
+        hpath: "/笔记1",
+        content: "笔记1",
+        tag: "",
+        created: "20261201000000",
+        updated: "20261201000000",
+        ial: "",
+      },
+      {
+        id: "f1",
+        box: "nb1",
+        path: "/f1.sy",
+        hpath: "/子目录",
+        content: "子目录",
+        tag: "",
+        created: "20261201000000",
+        updated: "20261201000000",
+        ial: "",
+      },
+      {
+        id: "d2",
+        box: "nb1",
+        path: "/f1/d2.sy",
+        hpath: "/子目录/笔记2",
+        content: "笔记2",
+        tag: "",
+        created: "20261201000000",
+        updated: "20261201000000",
+        ial: "",
+      },
+    ]);
+    const grouped = getGroupedNotesForSelection(
+      docs,
+      { kind: "notebook", notebookId: "nb1" },
+      { searchQuery: "", sortBy: "updated-desc" }
+    );
+    const collapsed = new Set(["root:nb:nb1"]);
+
+    expect(
+      flattenVisibleGroupedNotes(
+        grouped.directNotes,
+        grouped.groups,
+        collapsed,
+        false,
+        "root:nb:nb1"
+      ).map((d) => d.id)
+    ).toEqual(["d2"]);
+
+    expect(
+      flattenVisibleGroupedNotes(
+        grouped.directNotes,
+        grouped.groups,
+        collapsed,
+        true,
+        "root:nb:nb1"
+      ).map((d) => d.id)
+    ).toEqual(["d1", "d2"]);
+  });
+});
+
+describe("mobile single-pane swipe helpers", () => {
+  it("clamps swipe delta strictly to valid slide direction", () => {
+    expect(clampSwipeDelta("list", 120, 360)).toBe(120);
+    expect(clampSwipeDelta("list", -40, 360)).toBe(0);
+    expect(clampSwipeDelta("list", 500, 360)).toBe(360);
+
+    expect(clampSwipeDelta("nav", -140, 360)).toBe(-140);
+    expect(clampSwipeDelta("nav", 50, 360)).toBe(0);
+    expect(clampSwipeDelta("nav", -500, 360)).toBe(-360);
+  });
+
+  it("computes normalized progress across resting and mid-swipe states", () => {
+    expect(computeSinglePaneProgress("nav", 0, 360)).toBe(0);
+    expect(computeSinglePaneProgress("list", 0, 360)).toBe(1);
+    expect(computeSinglePaneProgress("list", 180, 360)).toBe(0.5);
+    expect(computeSinglePaneProgress("nav", -180, 360)).toBe(0.5);
+  });
+
+  it("decides swipe target from distance threshold or fast flick velocity", () => {
+    expect(
+      decideSwipeTarget({ currentView: "list", deltaX: 90, velocityX: 0.1, containerWidth: 360 })
+    ).toBe("nav");
+    expect(
+      decideSwipeTarget({ currentView: "list", deltaX: 30, velocityX: 0.5, containerWidth: 360 })
+    ).toBe("nav");
+    expect(
+      decideSwipeTarget({ currentView: "list", deltaX: 30, velocityX: 0.1, containerWidth: 360 })
+    ).toBe("list");
+
+    expect(
+      decideSwipeTarget({ currentView: "nav", deltaX: -90, velocityX: -0.1, containerWidth: 360 })
+    ).toBe("list");
+    expect(
+      decideSwipeTarget({ currentView: "nav", deltaX: -30, velocityX: -0.5, containerWidth: 360 })
+    ).toBe("list");
+    expect(
+      decideSwipeTarget({ currentView: "nav", deltaX: -25, velocityX: -0.1, containerWidth: 360 })
+    ).toBe("nav");
+  });
+});

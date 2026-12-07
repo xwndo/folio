@@ -1,0 +1,253 @@
+import { fetchSyncPost } from "siyuan";
+import {
+  escapeSqlString,
+  extractFirstMarkdownImage,
+  stripMarkdownForPreview,
+} from "../core/mapper";
+import type { RawDocRow, SiyuanNotebook, TaskProgress, TextStats } from "../core/types";
+
+interface ApiEnvelope<T = unknown> {
+  code: number;
+  msg: string;
+  data: T;
+}
+
+async function postKernel<T>(
+  url: Parameters<typeof fetchSyncPost>[0],
+  data: Record<string, unknown> = {}
+): Promise<T> {
+  const res = (await fetchSyncPost(url, data as never)) as ApiEnvelope<T>;
+  if (!res || res.code !== 0) {
+    throw new Error(res?.msg || `SiYuan API failed: ${url}`);
+  }
+  return res.data;
+}
+
+export async function lsNotebooks(): Promise<SiyuanNotebook[]> {
+  const data = await postKernel<{ notebooks: SiyuanNotebook[] }>(
+    "/api/notebook/lsNotebooks",
+    {}
+  );
+  return (data?.notebooks ?? []).filter((nb) => !nb.closed);
+}
+
+export async function fetchAllDocsViaSql(notebookIds: string[]): Promise<RawDocRow[]> {
+  if (notebookIds.length === 0) return [];
+  const inClause = notebookIds.map((id) => `'${escapeSqlString(id)}'`).join(", ");
+  const stmt = `SELECT id, box, path, hpath, content, tag, created, updated, ial FROM blocks WHERE type = 'd' AND box IN (${inClause}) ORDER BY updated DESC LIMIT 10000`;
+  const rows = await postKernel<Array<RawDocRow | null>>("/api/query/sql", { stmt });
+  return (rows ?? []).filter((r): r is RawDocRow => Boolean(r && r.id));
+}
+
+export async function fetchDocMetaBatchViaSql(options: {
+  previewDocIds: string[];
+  skipHeadings: boolean;
+  skipCodeBlocks: boolean;
+  imageDocIds: string[];
+  taskDocIds: string[];
+  textStatsDocIds: string[];
+}): Promise<{
+  previews: Map<string, string>;
+  images: Map<string, string>;
+  tasks: Map<string, TaskProgress>;
+  textStats: Map<string, TextStats>;
+}> {
+  const previews = new Map<string, string>();
+  const images = new Map<string, string>();
+  const tasks = new Map<string, TaskProgress>();
+  const textStats = new Map<string, TextStats>();
+
+  // 1. Previews
+  if (options.previewDocIds.length > 0) {
+    try {
+      const batch = options.previewDocIds.slice(0, 120);
+      const inClause = batch.map((id) => `'${escapeSqlString(id)}'`).join(", ");
+      const allowedTypes = ["p", "l", "b", "t"];
+      if (!options.skipHeadings) allowedTypes.push("h");
+      if (!options.skipCodeBlocks) allowedTypes.push("c");
+      const typeClause = allowedTypes.map((t) => `'${t}'`).join(", ");
+      const stmt = `SELECT root_id, content, markdown FROM blocks WHERE root_id IN (${inClause}) AND type IN (${typeClause}) AND content != '' ORDER BY root_id, sort ASC LIMIT 600`;
+
+      const rows = await postKernel<
+        Array<{ root_id: string; content?: string; markdown?: string } | null>
+      >("/api/query/sql", { stmt });
+
+      const grouped = new Map<string, string[]>();
+      for (const row of rows ?? []) {
+        if (!row || !row.root_id) continue;
+        const text = row.content || row.markdown || "";
+        const cleaned = stripMarkdownForPreview(text, 160);
+        if (!cleaned) continue;
+
+        const list = grouped.get(row.root_id);
+        if (!list) {
+          grouped.set(row.root_id, [cleaned]);
+        } else if (list.join(" ").length < 180 && list.length < 4) {
+          list.push(cleaned);
+        }
+      }
+
+      for (const [rootId, parts] of grouped.entries()) {
+        previews.set(rootId, stripMarkdownForPreview(parts.join(" "), 180));
+      }
+    } catch {
+      // Non-fatal: leave previews empty on query failure
+    }
+  }
+
+  // 2. First feature image in markdown
+  if (options.imageDocIds.length > 0) {
+    try {
+      const batch = options.imageDocIds.slice(0, 120);
+      const inClause = batch.map((id) => `'${escapeSqlString(id)}'`).join(", ");
+      const stmt = `SELECT root_id, markdown FROM blocks WHERE root_id IN (${inClause}) AND markdown LIKE '%![%' ORDER BY root_id, sort ASC LIMIT 300`;
+      const rows = await postKernel<Array<{ root_id: string; markdown?: string } | null>>(
+        "/api/query/sql",
+        { stmt }
+      );
+      for (const row of rows ?? []) {
+        if (!row || !row.root_id || images.has(row.root_id)) continue;
+        const img = extractFirstMarkdownImage(row.markdown ?? "");
+        if (img) {
+          images.set(row.root_id, img);
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  // 3. Task checklist progress
+  if (options.taskDocIds.length > 0) {
+    try {
+      const batch = options.taskDocIds.slice(0, 120);
+      const inClause = batch.map((id) => `'${escapeSqlString(id)}'`).join(", ");
+      const stmt = `SELECT root_id, SUM(CASE WHEN markdown LIKE '%[x]%' OR markdown LIKE '%[X]%' THEN 1 ELSE 0 END) AS done, COUNT(*) AS total FROM blocks WHERE root_id IN (${inClause}) AND type = 'i' AND subtype = 't' GROUP BY root_id`;
+      const rows = await postKernel<
+        Array<{ root_id: string; done?: number; total?: number } | null>
+      >("/api/query/sql", { stmt });
+      for (const row of rows ?? []) {
+        if (!row || !row.root_id) continue;
+        const total = Number(row.total ?? 0);
+        const done = Number(row.done ?? 0);
+        if (total > 0) {
+          tasks.set(row.root_id, { done, total });
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  // 4. Character & word counts
+  if (options.textStatsDocIds.length > 0) {
+    try {
+      const batch = options.textStatsDocIds.slice(0, 120);
+      const inClause = batch.map((id) => `'${escapeSqlString(id)}'`).join(", ");
+      const stmt = `SELECT root_id, SUM(LENGTH(REPLACE(REPLACE(REPLACE(content, ' ', ''), char(9), ''), char(10), ''))) AS chars, SUM(CASE WHEN TRIM(content) = '' THEN 0 ELSE LENGTH(TRIM(content)) - LENGTH(REPLACE(TRIM(content), ' ', '')) + 1 END) AS words FROM blocks WHERE root_id IN (${inClause}) AND type IN ('p', 'h', 'l', 'b', 'c', 't') AND content != '' GROUP BY root_id`;
+      const rows = await postKernel<
+        Array<{ root_id: string; chars?: number; words?: number } | null>
+      >("/api/query/sql", { stmt });
+      for (const row of rows ?? []) {
+        if (!row || !row.root_id) continue;
+        textStats.set(row.root_id, {
+          chars: Number(row.chars ?? 0),
+          words: Number(row.words ?? 0),
+        });
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  return { previews, images, tasks, textStats };
+}
+
+export async function createDocWithMd(
+  notebook: string,
+  hpath: string,
+  markdown = "",
+  parentID?: string
+): Promise<string> {
+  const payload: Record<string, unknown> = {
+    notebook,
+    path: hpath,
+    markdown,
+  };
+  if (parentID) {
+    payload.parentID = parentID;
+  }
+  const data = await postKernel<string>("/api/filetree/createDocWithMd", payload);
+  if (typeof data !== "string" || !data) {
+    throw new Error("Invalid document ID returned by createDocWithMd");
+  }
+  return data;
+}
+
+export async function renameDoc(notebook: string, docPath: string, title: string): Promise<void> {
+  await postKernel("/api/filetree/renameDoc", {
+    notebook,
+    path: docPath,
+    title,
+  });
+}
+
+export async function moveDocs(
+  fromPaths: string[],
+  toNotebook: string,
+  toPath: string
+): Promise<void> {
+  await postKernel("/api/filetree/moveDocs", {
+    fromPaths,
+    toNotebook,
+    toPath,
+  });
+}
+
+export async function removeDoc(notebook: string, docPath: string): Promise<void> {
+  await postKernel("/api/filetree/removeDoc", {
+    notebook,
+    path: docPath,
+  });
+}
+
+export async function setBlockAttrs(
+  id: string,
+  attrs: Record<string, string>
+): Promise<void> {
+  await postKernel("/api/attr/setBlockAttrs", {
+    id,
+    attrs,
+  });
+}
+
+export async function createNotebook(name: string): Promise<SiyuanNotebook> {
+  const data = await postKernel<{ notebook: SiyuanNotebook }>(
+    "/api/notebook/createNotebook",
+    { name }
+  );
+  if (!data?.notebook) {
+    throw new Error("Invalid notebook response from createNotebook");
+  }
+  return data.notebook;
+}
+
+export async function importSYNotebook(file: File): Promise<void> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await fetch("/api/import/importSYNotebook", {
+    method: "POST",
+    body: formData,
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const payload = (await response.json()) as ApiEnvelope<unknown>;
+  if (!payload || payload.code !== 0) {
+    throw new Error(payload?.msg || "Failed to import notebook");
+  }
+}
+
+export async function rebuildDataIndex(): Promise<void> {
+  await postKernel("/api/system/rebuildDataIndex", {});
+}

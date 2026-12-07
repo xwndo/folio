@@ -1,0 +1,1185 @@
+import { getActiveEditor, getFrontend, openMobileFileById, openTab, showMessage, type Plugin } from "siyuan";
+import {
+  createDocWithMd,
+  createNotebook,
+  fetchAllDocsViaSql,
+  fetchDocMetaBatchViaSql,
+  importSYNotebook,
+  lsNotebooks,
+  moveDocs,
+  rebuildDataIndex,
+  removeDoc,
+  renameDoc,
+  setBlockAttrs,
+} from "../api/siyuan";
+import {
+  buildDocItems,
+  buildHybridTree,
+  buildTagTree,
+  filterNotebookRootDocs,
+  filterOutDeletedRows,
+  flattenVisibleGroupedNotes,
+  getDateActivityMap,
+  getGroupedNotesForSelection,
+  getNotesForSelection,
+  getWorkspaceName,
+  groupNotesByDate,
+  resolveFolderAppearance,
+  updateIalAttr,
+} from "./mapper";
+import {
+  DEFAULT_CONFIG,
+  type DateNoteGroup,
+  type DesktopBackgroundMode,
+  type DocItem,
+  type DragPayload,
+  type DualPaneOrientation,
+  type FeatureImageSize,
+  type FolderAppearanceOverride,
+  type FolderNode,
+  type ListDensityMode,
+  type NavRainbowMode,
+  type NavSortOrder,
+  type NavigatorConfig,
+  type NoteGroupingMode,
+  type RawDocRow,
+  type SelectionTarget,
+  type SiyuanNotebook,
+  type SortOrder,
+  type TagNode,
+  type TaskProgress,
+  type TextCountDisplay,
+  type TextStats,
+} from "./types";
+
+const CONFIG_STORAGE = "config.json";
+
+export class NavigatorStore {
+  readonly plugin: Plugin;
+  readonly isMobile: boolean;
+  private readonly dockType: string;
+
+  notebooks = $state<SiyuanNotebook[]>([]);
+  rawRows = $state<RawDocRow[]>([]);
+  previewCache = $state<Map<string, string>>(new Map());
+  imageCache = $state<Map<string, string>>(new Map());
+  taskCache = $state<Map<string, TaskProgress>>(new Map());
+  textStatsCache = $state<Map<string, TextStats>>(new Map());
+  loading = $state<boolean>(false);
+  error = $state<string | null>(null);
+
+  selection = $state<SelectionTarget>({ kind: "all" });
+  activeDocId = $state<string | null>(null);
+  searchQuery = $state<string>("");
+  config = $state<NavigatorConfig>({ ...DEFAULT_CONFIG });
+
+  draggingPayload = $state<DragPayload | null>(null);
+  isCompactMode = $state<boolean>(false);
+  mobileView = $state<"nav" | "list">("nav");
+
+  private refreshTimer: number | null = null;
+  private saveConfigTimer: number | null = null;
+  private previewPendingKeys = new Set<string>();
+  private imagePendingKeys = new Set<string>();
+  private taskPendingKeys = new Set<string>();
+  private textStatsPendingKeys = new Set<string>();
+  private deletedTombstones = new Map<string, number>();
+  private initialized = false;
+
+  previewFlagsKey = $derived.by(
+    () => `${this.config.skipHeadingsInPreview ? 1 : 0}${this.config.skipCodeBlocksInPreview ? 1 : 0}`
+  );
+
+  hiddenNodeSet = $derived.by(() => new Set(this.config.hiddenNodeIds));
+
+  docs = $derived.by<DocItem[]>(() => {
+    const built = buildDocItems(this.rawRows, {
+      previewMap: this.previewCache,
+      imageMap: this.imageCache,
+      taskMap: this.taskCache,
+      textStatsMap: this.textStatsCache,
+      previewFlagsKey: this.previewFlagsKey,
+    });
+    return this.config.hideNotebookRootDoc
+      ? filterNotebookRootDocs(built, this.notebooks)
+      : built;
+  });
+
+  treeData = $derived.by(() =>
+    buildHybridTree(
+      this.notebooks,
+      this.docs,
+      this.config.navSortBy,
+      this.hiddenNodeSet,
+      this.config.showHiddenItems
+    )
+  );
+
+  dateActivityMap = $derived.by(() => getDateActivityMap(this.docs));
+
+  currentScopeKey = $derived.by<string | null>(() => {
+    const sel = this.selection;
+    if (sel.kind === "notebook") return `nb:${sel.notebookId}`;
+    if (sel.kind === "folder") return sel.docId;
+    return null;
+  });
+
+  currentScopeNode = $derived.by<FolderNode | null>(() =>
+    this.currentScopeKey
+      ? this.treeData.folderNodeById.get(this.currentScopeKey) ?? null
+      : null
+  );
+
+  directGroupCollapseId = $derived.by<string | null>(() =>
+    this.currentScopeKey ? `root:${this.currentScopeKey}` : null
+  );
+
+  effectiveAppearance = $derived.by(() =>
+    resolveFolderAppearance(this.config, this.currentScopeKey)
+  );
+
+  isSinglePaneActive = $derived.by(() => this.isCompactMode || !this.config.dualPane);
+
+  tagTree = $derived.by<TagNode[]>(() => buildTagTree(this.docs));
+
+  filteredResult = $derived.by(() =>
+    getNotesForSelection(this.docs, this.selection, {
+      includeSubdocs: this.config.includeSubdocs,
+      searchQuery: this.searchQuery,
+      sortBy: this.config.sortBy,
+    })
+  );
+
+  isGroupedView = $derived.by(
+    () =>
+      (this.selection.kind === "notebook" || this.selection.kind === "folder") &&
+      this.config.noteGrouping === "folder"
+  );
+
+  isDateGroupedView = $derived.by(
+    () => this.config.noteGrouping === "date" && this.selection.kind !== "recent"
+  );
+
+  dateGroups = $derived.by<DateNoteGroup[]>(() => {
+    if (!this.isDateGroupedView) return [];
+    return groupNotesByDate(this.filteredResult.notes, this.config.sortBy, new Date(), {
+      pinned: this.t("dateGroupPinned"),
+      today: this.t("today"),
+      yesterday: this.t("yesterday"),
+      last7Days: this.t("dateGroupLast7Days"),
+      last30Days: this.t("dateGroupLast30Days"),
+    });
+  });
+
+  groupedResult = $derived.by(() => {
+    if (!this.isGroupedView) return null;
+    return getGroupedNotesForSelection(this.docs, this.selection, {
+      searchQuery: this.searchQuery,
+      sortBy: this.config.sortBy,
+    });
+  });
+
+  collapsedListGroupSet = $derived.by(
+    () => new Set(this.config.collapsedListGroupIds)
+  );
+
+  visibleListNotes = $derived.by<DocItem[]>(() => {
+    if (this.isGroupedView && this.groupedResult) {
+      return flattenVisibleGroupedNotes(
+        this.groupedResult.directNotes,
+        this.groupedResult.groups,
+        this.collapsedListGroupSet,
+        Boolean(this.searchQuery.trim()),
+        this.directGroupCollapseId ?? undefined
+      );
+    }
+    if (this.isDateGroupedView) {
+      return this.dateGroups.flatMap((g) => g.notes);
+    }
+    return this.filteredResult.notes;
+  });
+
+  visibleHeaderCount = $derived.by(() => {
+    if (this.isGroupedView && this.groupedResult) {
+      return this.groupedResult.totalCount;
+    }
+    return this.filteredResult.notes.length;
+  });
+
+  pinnedCount = $derived.by(() => {
+    let count = 0;
+    for (const doc of this.docs) {
+      if (doc.isPinned) count++;
+    }
+    return count;
+  });
+
+  untaggedCount = $derived.by(() => {
+    let count = 0;
+    for (const doc of this.docs) {
+      if (doc.tags.length === 0) count++;
+    }
+    return count;
+  });
+
+  totalDocCount = $derived.by(() => this.docs.length);
+
+  workspaceName = $derived.by(() =>
+    getWorkspaceName(
+      window.siyuan?.config?.system?.workspaceDir,
+      this.t("notebooks")
+    )
+  );
+
+  collapsedSet = $derived.by(() => new Set(this.config.collapsedIds));
+
+  currentScopeTitle = $derived.by(() => {
+    const sel = this.selection;
+    const i18n = this.plugin.i18n;
+    switch (sel.kind) {
+      case "all":
+        return i18n.allNotes || "All Notes";
+      case "pinned":
+        return i18n.pinnedNotes || "Pinned";
+      case "recent":
+        return i18n.recentNotes || "Recent";
+      case "untagged":
+        return i18n.untagged || "Untagged";
+      case "date":
+        return sel.dateKey;
+      case "notebook":
+        return (
+          this.notebooks.find((n) => n.id === sel.notebookId)?.name ||
+          i18n.notebooks ||
+          "Notebook"
+        );
+      case "folder":
+        return (
+          this.treeData.docById.get(sel.docId)?.title ||
+          i18n.untitledNote ||
+          "Folder"
+        );
+      case "tag":
+        return `#${sel.tag}`;
+    }
+  });
+
+  constructor(plugin: Plugin, dockType = "") {
+    this.plugin = plugin;
+    this.dockType = dockType;
+    const frontend = typeof getFrontend === "function" ? getFrontend() : "desktop";
+    this.isMobile = frontend === "mobile" || frontend === "browser-mobile";
+  }
+
+  t(key: string, params?: Record<string, string | number>): string {
+    let text = this.plugin.i18n[key] ?? key;
+    if (params) {
+      for (const [k, v] of Object.entries(params)) {
+        text = text.replaceAll(`{${k}}`, String(v));
+      }
+    }
+    return text;
+  }
+
+  async init(): Promise<void> {
+    if (this.initialized) return;
+    this.initialized = true;
+
+    try {
+      const saved = await this.plugin.loadData(CONFIG_STORAGE);
+      if (saved && typeof saved === "object") {
+        const merged: NavigatorConfig = {
+          ...DEFAULT_CONFIG,
+          ...saved,
+          hiddenNodeIds: Array.isArray(saved.hiddenNodeIds) ? saved.hiddenNodeIds : [],
+          folderAppearances:
+            saved.folderAppearances && typeof saved.folderAppearances === "object"
+              ? saved.folderAppearances
+              : {},
+          collapsedIds: Array.isArray(saved.collapsedIds) ? saved.collapsedIds : [],
+          collapsedListGroupIds: Array.isArray(saved.collapsedListGroupIds)
+            ? saved.collapsedListGroupIds
+            : [],
+        };
+        if (saved.noteGrouping === undefined && saved.groupBySubfolder === false) {
+          merged.noteGrouping = "none";
+        }
+        this.config = merged;
+      }
+    } catch {
+      // Fallback to default config if file does not exist yet
+    }
+
+    await this.refresh(false);
+  }
+
+  destroy(): void {
+    if (this.refreshTimer !== null) {
+      window.clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
+    if (this.saveConfigTimer !== null) {
+      window.clearTimeout(this.saveConfigTimer);
+      this.saveConfigTimer = null;
+    }
+  }
+
+  scheduleRefresh(delayMs = 280): void {
+    if (this.refreshTimer !== null) {
+      window.clearTimeout(this.refreshTimer);
+    }
+    this.refreshTimer = window.setTimeout(() => {
+      this.refreshTimer = null;
+      void this.refresh(true);
+    }, delayMs);
+  }
+
+  private getActiveDeletedIds(): Set<string> {
+    const now = Date.now();
+    const active = new Set<string>();
+    for (const [id, expiresAt] of this.deletedTombstones.entries()) {
+      if (expiresAt > now) {
+        active.add(id);
+      } else {
+        this.deletedTombstones.delete(id);
+      }
+    }
+    return active;
+  }
+
+  handleExternalRemoveDocs(ids: string[]): void {
+    const cleanIds = ids.filter(Boolean);
+    if (cleanIds.length === 0) return;
+
+    const expiresAt = Date.now() + 8000;
+    for (const id of cleanIds) {
+      this.deletedTombstones.set(id, expiresAt);
+    }
+
+    const removedSet = new Set(cleanIds);
+    const nextRows = filterOutDeletedRows(this.rawRows, removedSet);
+    if (nextRows.length !== this.rawRows.length) {
+      this.rawRows = nextRows;
+      if (this.activeDocId && !nextRows.some((r) => r.id === this.activeDocId)) {
+        this.activeDocId = null;
+      }
+      this.validateSelection(this.notebooks, nextRows);
+    }
+
+    // Reconcile after SiYuan finishes asynchronous SQLite index commit
+    this.scheduleRefresh(800);
+  }
+
+  async refresh(silent = false): Promise<void> {
+    if (!silent) {
+      this.loading = true;
+    }
+    this.error = null;
+
+    try {
+      const nbs = await lsNotebooks();
+      this.notebooks = nbs;
+
+      if (nbs.length === 0) {
+        this.rawRows = [];
+        return;
+      }
+
+      const rawFetched = await fetchAllDocsViaSql(nbs.map((n) => n.id));
+      const rows = filterOutDeletedRows(rawFetched, this.getActiveDeletedIds());
+      this.rawRows = rows;
+
+      // Validate current selection if notebook/folder disappeared
+      this.validateSelection(nbs, rows);
+
+      // Load previews, feature images, and task counts for currently visible notes
+      void this.ensureVisibleMeta();
+    } catch (err) {
+      this.error = err instanceof Error ? err.message : String(err);
+    } finally {
+      if (!silent) {
+        this.loading = false;
+      }
+    }
+  }
+
+  private validateSelection(nbs: SiyuanNotebook[], rows: RawDocRow[]): void {
+    const sel = this.selection;
+    if (sel.kind === "notebook") {
+      if (!nbs.some((n) => n.id === sel.notebookId)) {
+        this.selection = { kind: "all" };
+      }
+    } else if (sel.kind === "folder") {
+      const found = rows.find((r) => r.id === sel.docId);
+      if (!found) {
+        if (nbs.some((n) => n.id === sel.notebookId)) {
+          this.selection = { kind: "notebook", notebookId: sel.notebookId };
+        } else {
+          this.selection = { kind: "all" };
+        }
+      } else if (found.path !== sel.path) {
+        this.selection = {
+          kind: "folder",
+          notebookId: found.box,
+          docId: found.id,
+          path: found.path,
+        };
+      }
+    }
+  }
+
+  async ensureVisibleMeta(): Promise<void> {
+    const app = this.effectiveAppearance;
+    const needPreview = this.config.showPreview;
+    const needImage = this.config.showFeatureImage && app.mode === "standard";
+    const needTask = this.config.showTaskProgress;
+    const needTextStats = app.textCount !== "none";
+    if (!needPreview && !needImage && !needTask && !needTextStats) return;
+
+    const candidates: DocItem[] = [];
+    const activeFolderNote =
+      this.isGroupedView && this.groupedResult
+        ? this.groupedResult.folderNote
+        : this.filteredResult.folderNote;
+    if (activeFolderNote) {
+      candidates.push(activeFolderNote);
+    }
+    for (const note of this.visibleListNotes) {
+      candidates.push(note);
+      if (candidates.length >= 120) break;
+    }
+
+    const previewIds: string[] = [];
+    const previewKeyById = new Map<string, string>();
+    const imageIds: string[] = [];
+    const imageKeyById = new Map<string, string>();
+    const taskIds: string[] = [];
+    const taskKeyById = new Map<string, string>();
+    const textStatsIds: string[] = [];
+    const textStatsKeyById = new Map<string, string>();
+
+    const flags = this.previewFlagsKey;
+
+    for (const doc of candidates) {
+      const baseKey = `${doc.id}:${doc.updated}`;
+      if (needPreview) {
+        const pKey = `${baseKey}:${flags}`;
+        if (!this.previewCache.has(pKey) && !this.previewPendingKeys.has(pKey)) {
+          this.previewPendingKeys.add(pKey);
+          previewIds.push(doc.id);
+          previewKeyById.set(doc.id, pKey);
+        }
+      }
+      if (needImage && !doc.titleImgUrl) {
+        if (!this.imageCache.has(baseKey) && !this.imagePendingKeys.has(baseKey)) {
+          this.imagePendingKeys.add(baseKey);
+          imageIds.push(doc.id);
+          imageKeyById.set(doc.id, baseKey);
+        }
+      }
+      if (needTask) {
+        if (!this.taskCache.has(baseKey) && !this.taskPendingKeys.has(baseKey)) {
+          this.taskPendingKeys.add(baseKey);
+          taskIds.push(doc.id);
+          taskKeyById.set(doc.id, baseKey);
+        }
+      }
+      if (needTextStats) {
+        if (!this.textStatsCache.has(baseKey) && !this.textStatsPendingKeys.has(baseKey)) {
+          this.textStatsPendingKeys.add(baseKey);
+          textStatsIds.push(doc.id);
+          textStatsKeyById.set(doc.id, baseKey);
+        }
+      }
+    }
+
+    if (
+      previewIds.length === 0 &&
+      imageIds.length === 0 &&
+      taskIds.length === 0 &&
+      textStatsIds.length === 0
+    ) {
+      return;
+    }
+
+    try {
+      const fetched = await fetchDocMetaBatchViaSql({
+        previewDocIds: previewIds,
+        skipHeadings: this.config.skipHeadingsInPreview,
+        skipCodeBlocks: this.config.skipCodeBlocksInPreview,
+        imageDocIds: imageIds,
+        taskDocIds: taskIds,
+        textStatsDocIds: textStatsIds,
+      });
+
+      if (previewIds.length > 0) {
+        const nextPreviews = new Map(this.previewCache);
+        for (const id of previewIds) {
+          const key = previewKeyById.get(id)!;
+          nextPreviews.set(key, fetched.previews.get(id) ?? "");
+          this.previewPendingKeys.delete(key);
+        }
+        this.previewCache = nextPreviews;
+      }
+
+      if (imageIds.length > 0) {
+        const nextImages = new Map(this.imageCache);
+        for (const id of imageIds) {
+          const key = imageKeyById.get(id)!;
+          nextImages.set(key, fetched.images.get(id) ?? "");
+          this.imagePendingKeys.delete(key);
+        }
+        this.imageCache = nextImages;
+      }
+
+      if (taskIds.length > 0) {
+        const nextTasks = new Map(this.taskCache);
+        for (const id of taskIds) {
+          const key = taskKeyById.get(id)!;
+          const progress = fetched.tasks.get(id);
+          if (progress) {
+            nextTasks.set(key, progress);
+          }
+          this.taskPendingKeys.delete(key);
+        }
+        this.taskCache = nextTasks;
+      }
+
+      if (textStatsIds.length > 0) {
+        const nextStats = new Map(this.textStatsCache);
+        for (const id of textStatsIds) {
+          const key = textStatsKeyById.get(id)!;
+          nextStats.set(key, fetched.textStats.get(id) ?? { chars: 0, words: 0 });
+          this.textStatsPendingKeys.delete(key);
+        }
+        this.textStatsCache = nextStats;
+      }
+    } catch {
+      for (const key of previewKeyById.values()) this.previewPendingKeys.delete(key);
+      for (const key of imageKeyById.values()) this.imagePendingKeys.delete(key);
+      for (const key of taskKeyById.values()) this.taskPendingKeys.delete(key);
+      for (const key of textStatsKeyById.values()) this.textStatsPendingKeys.delete(key);
+    }
+  }
+
+  selectTarget(target: SelectionTarget): void {
+    this.selection = target;
+    if (this.isSinglePaneActive) {
+      this.mobileView = "list";
+    }
+    void this.ensureVisibleMeta();
+  }
+
+  openDoc(docId: string, splitRight = false): void {
+    this.activeDocId = docId;
+    if (this.isMobile) {
+      openMobileFileById(this.plugin.app, docId);
+      return;
+    }
+    void openTab({
+      app: this.plugin.app,
+      doc: { id: docId },
+      position: splitRight ? "right" : undefined,
+    });
+  }
+
+  onActiveDocChanged(docId?: string | null): void {
+    if (!docId || this.activeDocId === docId) return;
+    this.activeDocId = docId;
+
+    if (this.config.autoRevealActiveDoc && !this.searchQuery.trim()) {
+      this.revealDoc(docId, false);
+    }
+  }
+
+  revealDoc(docId: string, switchCompactToList = true): void {
+    const doc = this.treeData.docById.get(docId);
+    if (!doc) return;
+
+    const nextCollapsed = new Set(this.config.collapsedIds);
+    nextCollapsed.delete(`nb:${doc.notebookId}`);
+    for (const ancId of doc.ancestorIds) {
+      nextCollapsed.delete(ancId);
+    }
+
+    if (nextCollapsed.size !== this.config.collapsedIds.length) {
+      this.updateConfig({ collapsedIds: Array.from(nextCollapsed) });
+    }
+
+    if (doc.parentDocId) {
+      const parentDoc = this.treeData.docById.get(doc.parentDocId);
+      if (parentDoc) {
+        this.selection = {
+          kind: "folder",
+          notebookId: parentDoc.notebookId,
+          docId: parentDoc.id,
+          path: parentDoc.path,
+        };
+      } else {
+        this.selection = { kind: "notebook", notebookId: doc.notebookId };
+      }
+    } else {
+      this.selection = { kind: "notebook", notebookId: doc.notebookId };
+    }
+
+    this.activeDocId = docId;
+    if (this.isSinglePaneActive && switchCompactToList) {
+      this.mobileView = "list";
+    }
+    void this.ensureVisibleMeta();
+  }
+
+  revealCurrentActiveDoc(): void {
+    const docId =
+      this.activeDocId ||
+      getActiveEditor(false)?.protyle?.block?.rootID ||
+      "";
+    if (!docId) {
+      showMessage(this.t("noActiveDoc"), 2500, "info");
+      return;
+    }
+    this.revealDoc(docId, true);
+  }
+
+  isCollapsed(nodeId: string): boolean {
+    return this.collapsedSet.has(nodeId);
+  }
+
+  toggleCollapse(nodeId: string): void {
+    const next = new Set(this.config.collapsedIds);
+    if (next.has(nodeId)) {
+      next.delete(nodeId);
+    } else {
+      next.add(nodeId);
+    }
+    this.updateConfig({ collapsedIds: Array.from(next) });
+  }
+
+  expandNode(nodeId: string): void {
+    if (!this.collapsedSet.has(nodeId)) return;
+    const next = this.config.collapsedIds.filter((id) => id !== nodeId);
+    this.updateConfig({ collapsedIds: next });
+  }
+
+  collapseAll(): void {
+    const ids: string[] = [];
+    const visit = (nodes: FolderNode[]) => {
+      for (const n of nodes) {
+        if (n.children.length > 0) {
+          ids.push(n.nodeId);
+          visit(n.children);
+        }
+      }
+    };
+    visit(this.treeData.notebookNodes);
+    this.updateConfig({ collapsedIds: ids });
+  }
+
+  hasExpandedTreeNodes(): boolean {
+    const visit = (nodes: FolderNode[]): boolean => {
+      for (const n of nodes) {
+        if (n.children.length > 0) {
+          if (!this.collapsedSet.has(n.nodeId)) return true;
+          if (visit(n.children)) return true;
+        }
+      }
+      return false;
+    };
+    return visit(this.treeData.notebookNodes);
+  }
+
+  toggleExpandCollapseAll(): void {
+    if (this.hasExpandedTreeNodes()) {
+      this.collapseAll();
+    } else {
+      this.updateConfig({ collapsedIds: [] });
+    }
+  }
+
+  toggleDualPane(): void {
+    const next = !this.config.dualPane;
+    this.updateConfig({ dualPane: next });
+    if (!next) {
+      this.mobileView = "nav";
+    }
+  }
+
+  toggleShowHiddenItems(): void {
+    this.updateConfig({ showHiddenItems: !this.config.showHiddenItems });
+  }
+
+  isNodeHidden(nodeId: string): boolean {
+    return this.hiddenNodeSet.has(nodeId);
+  }
+
+  toggleHideNode(nodeId: string): void {
+    const next = new Set(this.config.hiddenNodeIds);
+    if (next.has(nodeId)) {
+      next.delete(nodeId);
+    } else {
+      next.add(nodeId);
+    }
+    this.updateConfig({ hiddenNodeIds: Array.from(next) });
+  }
+
+  toggleCalendar(): void {
+    this.updateConfig({ showCalendar: !this.config.showCalendar });
+  }
+
+  toggleSearchBar(): void {
+    const next = !this.config.showSearchBar;
+    this.updateConfig({ showSearchBar: next });
+    if (!next) {
+      this.searchQuery = "";
+    }
+  }
+
+  setCurrentAppearancePatch(patch: Partial<FolderAppearanceOverride>): void {
+    const scopeKey = this.currentScopeKey;
+    if (scopeKey) {
+      const nextMap = { ...this.config.folderAppearances };
+      nextMap[scopeKey] = { ...(nextMap[scopeKey] ?? {}), ...patch };
+      this.updateConfig({ folderAppearances: nextMap });
+    } else {
+      const globalPatch: Partial<NavigatorConfig> = {};
+      if (patch.mode !== undefined) globalPatch.listMode = patch.mode;
+      if (patch.titleRows !== undefined) globalPatch.fileNameRows = patch.titleRows;
+      if (patch.previewRows !== undefined) globalPatch.previewRows = patch.previewRows;
+      if (patch.textCount !== undefined) globalPatch.textCountDisplay = patch.textCount;
+      this.updateConfig(globalPatch);
+    }
+    void this.ensureVisibleMeta();
+  }
+
+  resetCurrentAppearance(): void {
+    const scopeKey = this.currentScopeKey;
+    if (scopeKey) {
+      if (!this.config.folderAppearances[scopeKey]) return;
+      const nextMap = { ...this.config.folderAppearances };
+      delete nextMap[scopeKey];
+      this.updateConfig({ folderAppearances: nextMap });
+    } else {
+      this.updateConfig({
+        listMode: DEFAULT_CONFIG.listMode,
+        fileNameRows: DEFAULT_CONFIG.fileNameRows,
+        previewRows: DEFAULT_CONFIG.previewRows,
+        textCountDisplay: DEFAULT_CONFIG.textCountDisplay,
+      });
+    }
+    void this.ensureVisibleMeta();
+  }
+
+  resetSubfolderAppearances(): void {
+    const sel = this.selection;
+    if (sel.kind !== "notebook" && sel.kind !== "folder") return;
+
+    const nextMap = { ...this.config.folderAppearances };
+    let changed = false;
+
+    for (const doc of this.docs) {
+      if (doc.notebookId !== sel.notebookId) continue;
+      const isDescendant =
+        sel.kind === "notebook" ? true : doc.ancestorIds.includes(sel.docId);
+      if (isDescendant && nextMap[doc.id]) {
+        delete nextMap[doc.id];
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      this.updateConfig({ folderAppearances: nextMap });
+      void this.ensureVisibleMeta();
+    }
+  }
+
+  setTextCountDisplay(textCountDisplay: TextCountDisplay): void {
+    this.updateConfig({ textCountDisplay });
+    if (textCountDisplay !== "none") {
+      void this.ensureVisibleMeta();
+    }
+  }
+
+  setLeftPaneWidth(width: number): void {
+    const clamped = Math.max(140, Math.min(420, Math.round(width)));
+    this.updateConfig({ leftPaneWidth: clamped });
+  }
+
+  setTopPaneHeight(height: number): void {
+    const clamped = Math.max(120, Math.min(520, Math.round(height)));
+    this.updateConfig({ topPaneHeight: clamped });
+  }
+
+  setSortBy(sortBy: SortOrder): void {
+    this.updateConfig({ sortBy });
+  }
+
+  setNavSortBy(navSortBy: NavSortOrder): void {
+    this.updateConfig({ navSortBy });
+  }
+
+  setNoteGrouping(noteGrouping: NoteGroupingMode): void {
+    this.updateConfig({
+      noteGrouping,
+      groupBySubfolder: noteGrouping === "folder",
+    });
+    void this.ensureVisibleMeta();
+  }
+
+  setListMode(listMode: ListDensityMode): void {
+    this.updateConfig({ listMode });
+    if (listMode === "standard") {
+      void this.ensureVisibleMeta();
+    }
+  }
+
+  setDualPaneOrientation(dualPaneOrientation: DualPaneOrientation): void {
+    this.updateConfig({ dualPaneOrientation });
+  }
+
+  setDesktopBackground(desktopBackground: DesktopBackgroundMode): void {
+    this.updateConfig({ desktopBackground });
+  }
+
+  setNavRainbowMode(navRainbowMode: NavRainbowMode): void {
+    this.updateConfig({ navRainbowMode });
+  }
+
+  setFeatureImageSize(featureImageSize: FeatureImageSize): void {
+    this.updateConfig({ featureImageSize });
+  }
+
+  resetConfig(): void {
+    this.updateConfig({
+      ...DEFAULT_CONFIG,
+      collapsedIds: this.config.collapsedIds,
+      collapsedListGroupIds: this.config.collapsedListGroupIds,
+    });
+    void this.ensureVisibleMeta();
+  }
+
+  minimizeDock(): void {
+    const leftDock = window.siyuan?.layout?.leftDock;
+    if (!leftDock) return;
+    if (this.dockType) {
+      leftDock.toggleModel(this.dockType, false);
+    } else {
+      leftDock.hideDock();
+    }
+  }
+
+  async createNewNotebook(name: string): Promise<boolean> {
+    const clean = name.trim();
+    if (!clean) return false;
+    try {
+      const nb = await createNotebook(clean);
+      showMessage(this.t("createNotebookSuccess", { name: nb.name || clean }), 2500, "info");
+      await this.refresh(true);
+      this.selectTarget({ kind: "notebook", notebookId: nb.id });
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(this.t("createNotebookFailed", { msg }), 5000, "error");
+      return false;
+    }
+  }
+
+  async importNotebookFile(file: File): Promise<boolean> {
+    try {
+      await importSYNotebook(file);
+      showMessage(this.t("importNotebookSuccess"), 2500, "info");
+      await this.refresh(true);
+      this.scheduleRefresh(1000);
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(this.t("importNotebookFailed", { msg }), 5000, "error");
+      return false;
+    }
+  }
+
+  async triggerRebuildIndex(): Promise<void> {
+    try {
+      await rebuildDataIndex();
+      showMessage(this.t("rebuildIndexStarted"), 3000, "info");
+      this.scheduleRefresh(1200);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(this.t("rebuildIndexFailed", { msg }), 5000, "error");
+    }
+  }
+
+  toggleIncludeSubdocs(): void {
+    this.updateConfig({ includeSubdocs: !this.config.includeSubdocs });
+    void this.ensureVisibleMeta();
+  }
+
+  toggleGroupBySubfolder(): void {
+    const nextGrouping: NoteGroupingMode =
+      this.config.noteGrouping === "folder" ? "none" : "folder";
+    this.setNoteGrouping(nextGrouping);
+  }
+
+  isListGroupCollapsed(docId: string): boolean {
+    return this.collapsedListGroupSet.has(docId);
+  }
+
+  toggleListGroupCollapse(docId: string): void {
+    const next = new Set(this.config.collapsedListGroupIds);
+    const expanding = next.has(docId);
+    if (expanding) {
+      next.delete(docId);
+    } else {
+      next.add(docId);
+    }
+    this.updateConfig({ collapsedListGroupIds: Array.from(next) });
+    if (expanding) {
+      void this.ensureVisibleMeta();
+    }
+  }
+
+  toggleViewOption(
+    key:
+      | "showPreview"
+      | "showDate"
+      | "showTags"
+      | "showFolderNoteBanner"
+      | "hideNotebookRootDoc"
+      | "autoRevealActiveDoc"
+      | "showFeatureImage"
+      | "showTaskProgress"
+      | "showQuickActions"
+      | "stickyGroupHeaders"
+      | "skipHeadingsInPreview"
+      | "skipCodeBlocksInPreview"
+      | "showIndentGuides"
+      | "showNoteCount"
+      | "separateNoteCounts"
+      | "showShortcutsSection"
+      | "showTagsSection"
+      | "showUntagged"
+      | "confirmBeforeDelete"
+  ): void {
+    const nextVal = !this.config[key];
+    this.updateConfig({ [key]: nextVal });
+    if (
+      key === "showPreview" ||
+      key === "showFeatureImage" ||
+      key === "showTaskProgress" ||
+      key === "skipHeadingsInPreview" ||
+      key === "skipCodeBlocksInPreview"
+    ) {
+      void this.ensureVisibleMeta();
+    }
+  }
+
+  updateConfig(patch: Partial<NavigatorConfig>): void {
+    this.config = { ...this.config, ...patch };
+    if (this.saveConfigTimer !== null) {
+      window.clearTimeout(this.saveConfigTimer);
+    }
+    this.saveConfigTimer = window.setTimeout(() => {
+      this.saveConfigTimer = null;
+      void this.plugin.saveData(CONFIG_STORAGE, this.config);
+    }, 350);
+  }
+
+  resolveCreateTarget(): { notebookId: string; parentDoc?: DocItem } | null {
+    const sel = this.selection;
+    if (sel.kind === "folder") {
+      const parentDoc = this.treeData.docById.get(sel.docId);
+      if (parentDoc) {
+        return { notebookId: sel.notebookId, parentDoc };
+      }
+    }
+    if (sel.kind === "notebook") {
+      return { notebookId: sel.notebookId };
+    }
+    if (this.activeDocId) {
+      const active = this.treeData.docById.get(this.activeDocId);
+      if (active) {
+        return { notebookId: active.notebookId };
+      }
+    }
+    const firstNb = this.notebooks[0];
+    return firstNb ? { notebookId: firstNb.id } : null;
+  }
+
+  async createNote(
+    title?: string,
+    explicitTarget?: { notebookId: string; parentDoc?: DocItem },
+    markAsFolder = false
+  ): Promise<string | null> {
+    const target = explicitTarget ?? this.resolveCreateTarget();
+    if (!target) {
+      showMessage(this.t("noOpenNotebooks"), 4000, "error");
+      return null;
+    }
+
+    const baseTitle =
+      (title ?? "").trim() ||
+      (markAsFolder ? this.t("newFolderDefaultName") : this.t("newNoteDefaultName"));
+    const parentHpath = target.parentDoc ? target.parentDoc.hpath.replace(/\/+$/, "") : "";
+    const targetHpath = `${parentHpath}/${baseTitle}`;
+
+    try {
+      const newDocId = await createDocWithMd(
+        target.notebookId,
+        targetHpath,
+        "",
+        target.parentDoc?.id
+      );
+
+      if (markAsFolder) {
+        await setBlockAttrs(newDocId, { "custom-nn-folder": "1" });
+      }
+
+      if (target.parentDoc) {
+        this.expandNode(`nb:${target.notebookId}`);
+        this.expandNode(target.parentDoc.id);
+      } else {
+        this.expandNode(`nb:${target.notebookId}`);
+      }
+
+      await this.refresh(true);
+
+      // SiYuan updates SQLite blocks index asynchronously; insert optimistic row if not yet indexed
+      if (!this.rawRows.some((r) => r.id === newDocId)) {
+        const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, "0");
+        const ts =
+          `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+          `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+        const docPath = target.parentDoc
+          ? `${target.parentDoc.path.replace(/\.sy$/i, "")}/${newDocId}.sy`
+          : `/${newDocId}.sy`;
+        const optimisticRow: RawDocRow = {
+          id: newDocId,
+          box: target.notebookId,
+          path: docPath,
+          hpath: targetHpath,
+          content: baseTitle,
+          created: ts,
+          updated: ts,
+          ial: markAsFolder ? `{: id="${newDocId}" custom-nn-folder="1"}` : `{: id="${newDocId}"}`,
+        };
+        this.rawRows = [optimisticRow, ...this.rawRows];
+        this.scheduleRefresh(800);
+      }
+
+      if (markAsFolder) {
+        const created = this.treeData.docById.get(newDocId);
+        if (created) {
+          this.selectTarget({
+            kind: "folder",
+            notebookId: created.notebookId,
+            docId: created.id,
+            path: created.path,
+          });
+        }
+      } else {
+        this.openDoc(newDocId);
+      }
+      return newDocId;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(this.t("createFailed", { msg }), 5000, "error");
+      return null;
+    }
+  }
+
+  async renameDocument(doc: DocItem, newTitle: string): Promise<boolean> {
+    const clean = newTitle.trim();
+    if (!clean || clean === doc.title) return false;
+    try {
+      await renameDoc(doc.notebookId, doc.path, clean);
+      this.rawRows = this.rawRows.map((r) => {
+        if (r.id !== doc.id) return r;
+        const slashIdx = r.hpath.lastIndexOf("/");
+        const nextHpath = slashIdx >= 0 ? `${r.hpath.slice(0, slashIdx + 1)}${clean}` : `/${clean}`;
+        return { ...r, content: clean, hpath: nextHpath };
+      });
+      this.scheduleRefresh(600);
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(this.t("renameFailed", { msg }), 5000, "error");
+      return false;
+    }
+  }
+
+  async deleteDocument(doc: DocItem): Promise<boolean> {
+    try {
+      await removeDoc(doc.notebookId, doc.path);
+      this.handleExternalRemoveDocs([doc.id]);
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(this.t("deleteFailed", { msg }), 5000, "error");
+      return false;
+    }
+  }
+
+  private async setCustomDocAttr(docId: string, key: string, value: string): Promise<void> {
+    try {
+      await setBlockAttrs(docId, { [key]: value });
+      this.rawRows = this.rawRows.map((r) =>
+        r.id === docId ? { ...r, ial: updateIalAttr(r.ial, key, value) } : r
+      );
+      this.scheduleRefresh(600);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(msg, 4000, "error");
+    }
+  }
+
+  async togglePin(doc: DocItem): Promise<void> {
+    await this.setCustomDocAttr(doc.id, "custom-nn-pinned", doc.isPinned ? "" : "1");
+  }
+
+  async toggleFolderFlag(doc: DocItem): Promise<void> {
+    await this.setCustomDocAttr(doc.id, "custom-nn-folder", doc.isExplicitFolder ? "" : "1");
+  }
+
+  async setFolderColor(doc: DocItem, hexColor: string): Promise<void> {
+    await this.setCustomDocAttr(doc.id, "custom-nn-color", hexColor);
+  }
+
+  async moveDocumentToTarget(
+    payload: DragPayload,
+    targetNotebookId: string,
+    targetPath: string,
+    targetDocId?: string
+  ): Promise<void> {
+    // Prevent moving into itself or its own descendant
+    if (targetDocId) {
+      if (payload.docId === targetDocId) return;
+      const targetDoc = this.treeData.docById.get(targetDocId);
+      if (targetDoc && targetDoc.ancestorIds.includes(payload.docId)) {
+        return;
+      }
+    }
+
+    const draggedDoc = this.treeData.docById.get(payload.docId);
+    if (draggedDoc) {
+      const alreadyDirectChild =
+        draggedDoc.notebookId === targetNotebookId &&
+        ((targetDocId && draggedDoc.parentDocId === targetDocId) ||
+          (!targetDocId && draggedDoc.parentDocId === null));
+      if (alreadyDirectChild) return;
+    }
+
+    try {
+      await moveDocs([payload.path], targetNotebookId, targetPath);
+      this.expandNode(`nb:${targetNotebookId}`);
+      if (targetDocId) {
+        this.expandNode(targetDocId);
+      }
+      showMessage(this.t("moveSuccess", { title: payload.title }), 2500, "info");
+      await this.refresh(true);
+      this.scheduleRefresh(800);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(this.t("moveFailed", { msg }), 5000, "error");
+    }
+  }
+}

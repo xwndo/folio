@@ -1,0 +1,986 @@
+import type {
+  DateNoteGroup,
+  DocIcon,
+  DocItem,
+  FolderNode,
+  ListDensityMode,
+  NavSortOrder,
+  NavigatorConfig,
+  NoteFolderGroup,
+  RawDocRow,
+  SelectionTarget,
+  SiyuanNotebook,
+  SortOrder,
+  TagNode,
+  TaskProgress,
+  TextCountDisplay,
+  TextStats,
+} from "./types";
+
+export const RAINBOW_PALETTE = [
+  "#3b82f6",
+  "#8b5cf6",
+  "#ec4899",
+  "#f97316",
+  "#eab308",
+  "#22c55e",
+  "#06b6d4",
+  "#6366f1",
+] as const;
+
+export const FOLDER_COLOR_SWATCHES: Array<{ name: string; hex: string }> = [
+  { name: "Cobalt", hex: "#3b82f6" },
+  { name: "Violet", hex: "#8b5cf6" },
+  { name: "Rose", hex: "#ec4899" },
+  { name: "Coral", hex: "#ef4444" },
+  { name: "Amber", hex: "#f59e0b" },
+  { name: "Emerald", hex: "#10b981" },
+  { name: "Teal", hex: "#06b6d4" },
+  { name: "Slate", hex: "#64748b" },
+];
+
+const ATTR_PAIR_REGEX = /([a-zA-Z0-9_-]+)="([^"]*)"/g;
+
+export function parseIal(ial?: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  if (!ial) return attrs;
+
+  let match: RegExpExecArray | null;
+  ATTR_PAIR_REGEX.lastIndex = 0;
+  while ((match = ATTR_PAIR_REGEX.exec(ial)) !== null) {
+    attrs[match[1]] = match[2];
+  }
+  return attrs;
+}
+
+export function formatSiyuanIcon(icon?: string): DocIcon {
+  if (!icon || !icon.trim()) {
+    return { type: "none", value: "" };
+  }
+  const trimmed = icon.trim();
+
+  // Image path or SVG reference
+  if (trimmed.includes(".") || trimmed.includes("/") || trimmed.startsWith("icon")) {
+    return { type: "image", value: trimmed };
+  }
+
+  // Hex Unicode codepoint(s) like "1f4c1" or "1f468-200d-1f4bb"
+  if (/^[0-9a-fA-F]{4,6}(-[0-9a-fA-F]{4,6})*$/.test(trimmed)) {
+    try {
+      const emoji = trimmed
+        .split("-")
+        .map((hex) => String.fromCodePoint(parseInt(hex, 16)))
+        .join("");
+      return { type: "emoji", value: emoji };
+    } catch {
+      return { type: "none", value: "" };
+    }
+  }
+
+  // Direct emoji literal
+  return { type: "emoji", value: trimmed };
+}
+
+export function parseDocPath(docPath: string): {
+  docId: string;
+  parentDocId: string | null;
+  depth: number;
+  ancestorIds: string[];
+} {
+  const clean = docPath.replace(/^\/+/, "").replace(/\.sy$/i, "");
+  if (!clean) {
+    return { docId: "", parentDocId: null, depth: 0, ancestorIds: [] };
+  }
+  const parts = clean.split("/").filter(Boolean);
+  const docId = parts[parts.length - 1] ?? "";
+  const ancestorIds = parts.slice(0, -1);
+  const parentDocId = ancestorIds.length > 0 ? ancestorIds[ancestorIds.length - 1] : null;
+
+  return {
+    docId,
+    parentDocId,
+    depth: parts.length - 1,
+    ancestorIds,
+  };
+}
+
+export function parseTags(tagField?: string): string[] {
+  if (!tagField) return [];
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  const regex = /#([^#\s]+(?:\s+[^#\s]+)*)#/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(tagField)) !== null) {
+    const clean = match[1].trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      tags.push(clean);
+    }
+  }
+  return tags;
+}
+
+export function stripMarkdownForPreview(text: string, maxLen = 120): string {
+  if (!text) return "";
+  let cleaned = text
+    // Block references ((id "alias")) or ((id 'alias')) -> alias
+    .replace(/\(\([0-9a-zA-Z-]+\s+["']([^"']+)["']\)\)/g, "$1")
+    // Markdown images ![alt](url) -> [图片] or alt
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt: string) => (alt ? `[${alt}]` : ""))
+    // Markdown links [text](url) -> text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    // Headings / blockquotes / list markers
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)/gm, "")
+    // Inline formatting & code
+    .replace(/[`*~_]{1,3}/g, "")
+    // SiYuan inline tag markers #tag# -> #tag
+    .replace(/#([^#\s]+)#/g, "#$1")
+    // Collapse whitespace
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (cleaned.length > maxLen) {
+    cleaned = cleaned.slice(0, maxLen).trimEnd() + "…";
+  }
+  return cleaned;
+}
+
+export function extractTitleImgUrl(ial?: string): string | null {
+  const attrs = parseIal(ial);
+  const raw = attrs["title-img"];
+  if (!raw) return null;
+  const decoded = raw
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+  const match = decoded.match(/url\((?:["']?)([^"')]+)(?:["']?)\)/i);
+  if (!match) return null;
+  const url = match[1].trim();
+  if (!url || url.startsWith("data:image/svg")) return null;
+  return url;
+}
+
+export function extractFirstMarkdownImage(markdown: string): string | null {
+  if (!markdown) return null;
+  const match = markdown.match(/!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/);
+  if (!match) return null;
+  const url = match[1].trim();
+  if (!url || url.startsWith("data:")) return null;
+  return url;
+}
+
+export function buildDocItems(
+  rows: RawDocRow[],
+  meta?: {
+    previewMap?: Map<string, string>;
+    imageMap?: Map<string, string>;
+    taskMap?: Map<string, TaskProgress>;
+    textStatsMap?: Map<string, TextStats>;
+    previewFlagsKey?: string;
+  }
+): DocItem[] {
+  const directChildCounts = new Map<string, number>();
+
+  for (const row of rows) {
+    const { parentDocId } = parseDocPath(row.path);
+    if (parentDocId) {
+      directChildCounts.set(parentDocId, (directChildCounts.get(parentDocId) ?? 0) + 1);
+    }
+  }
+
+  const previewFlags = meta?.previewFlagsKey ?? "11";
+
+  return rows.map((row) => {
+    const attrs = parseIal(row.ial);
+    const parsedPath = parseDocPath(row.path);
+    const updated = attrs.updated || row.updated || "";
+    const created = row.created || "";
+    const cacheKey = `${row.id}:${updated}`;
+    const previewKey = `${cacheKey}:${previewFlags}`;
+    const titleImgUrl = extractTitleImgUrl(row.ial) ?? undefined;
+    const featureImageUrl = titleImgUrl || meta?.imageMap?.get(cacheKey);
+
+    return {
+      id: row.id,
+      notebookId: row.box,
+      path: row.path,
+      hpath: row.hpath || `/${row.content || ""}`,
+      title: row.content || attrs.title || "",
+      parentDocId: parsedPath.parentDocId,
+      ancestorIds: parsedPath.ancestorIds,
+      depth: parsedPath.depth,
+      tags: parseTags(row.tag),
+      created,
+      updated,
+      icon: formatSiyuanIcon(attrs.icon),
+      isPinned: attrs["custom-nn-pinned"] === "1",
+      isExplicitFolder: attrs["custom-nn-folder"] === "1",
+      customColor: attrs["custom-nn-color"] || undefined,
+      titleImgUrl,
+      featureImageUrl,
+      taskProgress: meta?.taskMap?.get(cacheKey),
+      textStats: meta?.textStatsMap?.get(cacheKey),
+      subFileCount: directChildCounts.get(row.id) ?? 0,
+      preview: meta?.previewMap?.get(previewKey),
+    };
+  });
+}
+
+export function buildHybridTree(
+  notebooks: SiyuanNotebook[],
+  docs: DocItem[],
+  navSortBy: NavSortOrder = "custom",
+  hiddenNodeIds?: Set<string>,
+  showHiddenItems = true
+): {
+  notebookNodes: FolderNode[];
+  docById: Map<string, DocItem>;
+  folderNodeById: Map<string, FolderNode>;
+} {
+  const docById = new Map<string, DocItem>();
+  const folderNodeById = new Map<string, FolderNode>();
+
+  for (const doc of docs) {
+    docById.set(doc.id, doc);
+  }
+
+  // Group docs by notebookId and parentDocId
+  const childrenDocsByParent = new Map<string, DocItem[]>();
+  for (const doc of docs) {
+    const key = doc.parentDocId ? `doc:${doc.parentDocId}` : `nb:${doc.notebookId}`;
+    const list = childrenDocsByParent.get(key);
+    if (list) {
+      list.push(doc);
+    } else {
+      childrenDocsByParent.set(key, [doc]);
+    }
+  }
+
+  // Compute descendant counts and latest updated timestamp for every doc
+  const descendantCountCache = new Map<string, number>();
+  const leafCountCache = new Map<string, number>();
+  const latestUpdatedCache = new Map<string, string>();
+
+  function getTotalDescendants(docId: string): number {
+    const cached = descendantCountCache.get(docId);
+    if (cached !== undefined) return cached;
+    const direct = childrenDocsByParent.get(`doc:${docId}`) ?? [];
+    let total = direct.length;
+    for (const child of direct) {
+      total += getTotalDescendants(child.id);
+    }
+    descendantCountCache.set(docId, total);
+    return total;
+  }
+
+  function getTotalLeafCount(parentKey: string): number {
+    const cached = leafCountCache.get(parentKey);
+    if (cached !== undefined) return cached;
+    const direct = childrenDocsByParent.get(parentKey) ?? [];
+    let total = 0;
+    for (const child of direct) {
+      if (child.subFileCount > 0 || child.isExplicitFolder) {
+        total += getTotalLeafCount(`doc:${child.id}`);
+      } else {
+        total += 1;
+      }
+    }
+    leafCountCache.set(parentKey, total);
+    return total;
+  }
+
+  function getDirectLeafCount(parentKey: string): number {
+    const direct = childrenDocsByParent.get(parentKey) ?? [];
+    let count = 0;
+    for (const child of direct) {
+      if (child.subFileCount === 0 && !child.isExplicitFolder) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  function getDocLatestUpdated(doc: DocItem): string {
+    const cached = latestUpdatedCache.get(doc.id);
+    if (cached !== undefined) return cached;
+    let latest = doc.updated || "";
+    const direct = childrenDocsByParent.get(`doc:${doc.id}`) ?? [];
+    for (const child of direct) {
+      const childLatest = getDocLatestUpdated(child);
+      if (childLatest > latest) {
+        latest = childLatest;
+      }
+    }
+    latestUpdatedCache.set(doc.id, latest);
+    return latest;
+  }
+
+  const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+
+  function compareFolderNodes(a: FolderNode, b: FolderNode): number {
+    switch (navSortBy) {
+      case "name-desc":
+        return collator.compare(b.name, a.name);
+      case "updated-desc": {
+        const cmp = b.latestUpdated.localeCompare(a.latestUpdated);
+        return cmp !== 0 ? cmp : collator.compare(a.name, b.name);
+      }
+      case "count-desc": {
+        const cmp = b.totalNoteCount - a.totalNoteCount;
+        return cmp !== 0 ? cmp : collator.compare(a.name, b.name);
+      }
+      case "name-asc":
+      case "custom":
+        return collator.compare(a.name, b.name);
+    }
+  }
+
+  function buildChildFolderNodes(parentKey: string): FolderNode[] {
+    const directDocs = childrenDocsByParent.get(parentKey) ?? [];
+    const folderDocs = directDocs.filter((doc) => {
+      if (doc.subFileCount === 0 && !doc.isExplicitFolder) return false;
+      if (!showHiddenItems && hiddenNodeIds?.has(doc.id)) return false;
+      return true;
+    });
+
+    const nodes: FolderNode[] = folderDocs.map((doc) => {
+      const childNodes = buildChildFolderNodes(`doc:${doc.id}`);
+      const node: FolderNode = {
+        kind: "folder",
+        nodeId: doc.id,
+        notebookId: doc.notebookId,
+        docId: doc.id,
+        path: doc.path,
+        hpath: doc.hpath,
+        name: doc.title,
+        icon: doc.icon,
+        isExplicitFolder: doc.isExplicitFolder,
+        customColor: doc.customColor,
+        directNoteCount: doc.subFileCount,
+        totalNoteCount: getTotalDescendants(doc.id),
+        directLeafCount: getDirectLeafCount(`doc:${doc.id}`),
+        totalLeafCount: getTotalLeafCount(`doc:${doc.id}`),
+        latestUpdated: getDocLatestUpdated(doc),
+        children: childNodes,
+      };
+      folderNodeById.set(doc.id, node);
+      return node;
+    });
+
+    nodes.sort(compareFolderNodes);
+    return nodes;
+  }
+
+  const sortedNotebooks = [...notebooks]
+    .filter((nb) => !nb.closed && (showHiddenItems || !hiddenNodeIds?.has(`nb:${nb.id}`)))
+    .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+
+  const notebookNodes: FolderNode[] = sortedNotebooks.map((nb) => {
+    const directDocs = childrenDocsByParent.get(`nb:${nb.id}`) ?? [];
+    let totalNotes = directDocs.length;
+    let latestUpdated = "";
+    for (const doc of directDocs) {
+      totalNotes += getTotalDescendants(doc.id);
+      const docLatest = getDocLatestUpdated(doc);
+      if (docLatest > latestUpdated) {
+        latestUpdated = docLatest;
+      }
+    }
+    const node: FolderNode = {
+      kind: "notebook",
+      nodeId: `nb:${nb.id}`,
+      notebookId: nb.id,
+      path: "/",
+      hpath: "/",
+      name: nb.name,
+      icon: formatSiyuanIcon(nb.icon),
+      isExplicitFolder: true,
+      directNoteCount: directDocs.length,
+      totalNoteCount: totalNotes,
+      directLeafCount: getDirectLeafCount(`nb:${nb.id}`),
+      totalLeafCount: getTotalLeafCount(`nb:${nb.id}`),
+      latestUpdated,
+      children: buildChildFolderNodes(`nb:${nb.id}`),
+    };
+    folderNodeById.set(node.nodeId, node);
+    return node;
+  });
+
+  if (navSortBy !== "custom") {
+    notebookNodes.sort(compareFolderNodes);
+  }
+
+  return { notebookNodes, docById, folderNodeById };
+}
+
+export function buildTagTree(docs: DocItem[]): TagNode[] {
+  interface MutableTagNode {
+    name: string;
+    fullPath: string;
+    docIds: Set<string>;
+    childrenMap: Map<string, MutableTagNode>;
+  }
+
+  const rootMap = new Map<string, MutableTagNode>();
+
+  for (const doc of docs) {
+    for (const fullTag of doc.tags) {
+      const segments = fullTag.split("/").filter(Boolean);
+      let currentMap = rootMap;
+      let accumulated = "";
+
+      for (const seg of segments) {
+        accumulated = accumulated ? `${accumulated}/${seg}` : seg;
+        let node = currentMap.get(seg);
+        if (!node) {
+          node = {
+            name: seg,
+            fullPath: accumulated,
+            docIds: new Set<string>(),
+            childrenMap: new Map<string, MutableTagNode>(),
+          };
+          currentMap.set(seg, node);
+        }
+        node.docIds.add(doc.id);
+        currentMap = node.childrenMap;
+      }
+    }
+  }
+
+  const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+
+  function finalize(map: Map<string, MutableTagNode>): TagNode[] {
+    const result: TagNode[] = [];
+    for (const item of map.values()) {
+      result.push({
+        name: item.name,
+        fullPath: item.fullPath,
+        count: item.docIds.size,
+        children: finalize(item.childrenMap),
+      });
+    }
+    result.sort((a, b) => collator.compare(a.name, b.name));
+    return result;
+  }
+
+  return finalize(rootMap);
+}
+
+export function compareDocs(a: DocItem, b: DocItem, sortBy: SortOrder, pinFirst = true): number {
+  if (pinFirst && a.isPinned !== b.isPinned) {
+    return a.isPinned ? -1 : 1;
+  }
+
+  switch (sortBy) {
+    case "updated-desc":
+      return b.updated.localeCompare(a.updated);
+    case "updated-asc":
+      return a.updated.localeCompare(b.updated);
+    case "created-desc":
+      return b.created.localeCompare(a.created);
+    case "created-asc":
+      return a.created.localeCompare(b.created);
+    case "title-asc":
+      return a.title.localeCompare(b.title, "zh-CN", { numeric: true, sensitivity: "base" });
+    case "title-desc":
+      return b.title.localeCompare(a.title, "zh-CN", { numeric: true, sensitivity: "base" });
+  }
+}
+
+export function getNotesForSelection(
+  docs: DocItem[],
+  selection: SelectionTarget,
+  options: {
+    includeSubdocs: boolean;
+    searchQuery: string;
+    sortBy: SortOrder;
+  }
+): { notes: DocItem[]; folderNote: DocItem | null } {
+  let folderNote: DocItem | null = null;
+  let scoped: DocItem[] = [];
+
+  switch (selection.kind) {
+    case "all":
+      scoped = docs;
+      break;
+    case "pinned":
+      scoped = docs.filter((doc) => doc.isPinned);
+      break;
+    case "recent":
+      scoped = [...docs]
+        .sort((a, b) => b.updated.localeCompare(a.updated))
+        .slice(0, 100);
+      break;
+    case "untagged":
+      scoped = docs.filter((doc) => doc.tags.length === 0);
+      break;
+    case "date": {
+      const compactDate = selection.dateKey.replace(/-/g, "");
+      scoped = docs.filter(
+        (doc) =>
+          doc.updated.startsWith(compactDate) || doc.created.startsWith(compactDate)
+      );
+      break;
+    }
+    case "notebook":
+      scoped = docs.filter((doc) => {
+        if (doc.notebookId !== selection.notebookId) return false;
+        return options.includeSubdocs ? true : doc.parentDocId === null;
+      });
+      break;
+    case "folder":
+      folderNote = docs.find((doc) => doc.id === selection.docId) ?? null;
+      scoped = docs.filter((doc) => {
+        if (doc.notebookId !== selection.notebookId) return false;
+        if (options.includeSubdocs) {
+          return doc.ancestorIds.includes(selection.docId);
+        }
+        return doc.parentDocId === selection.docId;
+      });
+      break;
+    case "tag":
+      scoped = docs.filter((doc) =>
+        doc.tags.some((t) => t === selection.tag || t.startsWith(`${selection.tag}/`))
+      );
+      break;
+  }
+
+  const query = options.searchQuery.trim().toLowerCase();
+  if (query) {
+    scoped = scoped.filter((doc) => {
+      if (doc.title.toLowerCase().includes(query)) return true;
+      if (doc.preview && doc.preview.toLowerCase().includes(query)) return true;
+      if (doc.hpath.toLowerCase().includes(query)) return true;
+      if (doc.tags.some((t) => t.toLowerCase().includes(query))) return true;
+      return false;
+    });
+  }
+
+  const pinFirst = selection.kind !== "recent";
+  const effectiveSort: SortOrder = selection.kind === "recent" ? "updated-desc" : options.sortBy;
+  const sorted = [...scoped].sort((a, b) => compareDocs(a, b, effectiveSort, pinFirst));
+
+  return { notes: sorted, folderNote };
+}
+
+function matchesDocSearch(doc: DocItem, query: string): boolean {
+  if (!query) return true;
+  if (doc.title.toLowerCase().includes(query)) return true;
+  if (doc.preview && doc.preview.toLowerCase().includes(query)) return true;
+  if (doc.hpath.toLowerCase().includes(query)) return true;
+  if (doc.tags.some((t) => t.toLowerCase().includes(query))) return true;
+  return false;
+}
+
+export function getGroupedNotesForSelection(
+  docs: DocItem[],
+  selection: SelectionTarget,
+  options: {
+    searchQuery: string;
+    sortBy: SortOrder;
+  }
+): {
+  directNotes: DocItem[];
+  groups: NoteFolderGroup[];
+  folderNote: DocItem | null;
+  totalCount: number;
+} {
+  if (selection.kind !== "notebook" && selection.kind !== "folder") {
+    return { directNotes: [], groups: [], folderNote: null, totalCount: 0 };
+  }
+
+  const notebookId = selection.notebookId;
+  const rootParentId = selection.kind === "folder" ? selection.docId : null;
+  const folderNote =
+    selection.kind === "folder"
+      ? docs.find((doc) => doc.id === selection.docId) ?? null
+      : null;
+
+  const childrenByParent = new Map<string, DocItem[]>();
+  for (const doc of docs) {
+    if (doc.notebookId !== notebookId) continue;
+    const key = doc.parentDocId ?? "__root__";
+    const list = childrenByParent.get(key);
+    if (list) {
+      list.push(doc);
+    } else {
+      childrenByParent.set(key, [doc]);
+    }
+  }
+
+  const query = options.searchQuery.trim().toLowerCase();
+  const folderCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+
+  function buildGroup(folderDoc: DocItem): NoteFolderGroup | null {
+    const children = childrenByParent.get(folderDoc.id) ?? [];
+    const leafDocs: DocItem[] = [];
+    const subfolderDocs: DocItem[] = [];
+
+    for (const child of children) {
+      if (child.subFileCount > 0 || child.isExplicitFolder) {
+        subfolderDocs.push(child);
+      } else if (matchesDocSearch(child, query)) {
+        leafDocs.push(child);
+      }
+    }
+
+    leafDocs.sort((a, b) => compareDocs(a, b, options.sortBy, true));
+    subfolderDocs.sort((a, b) => folderCollator.compare(a.title, b.title));
+
+    const subgroups: NoteFolderGroup[] = [];
+    let totalNoteCount = leafDocs.length;
+
+    for (const subDoc of subfolderDocs) {
+      const subGroup = buildGroup(subDoc);
+      if (subGroup) {
+        subgroups.push(subGroup);
+        totalNoteCount += subGroup.totalNoteCount;
+      }
+    }
+
+    if (query && totalNoteCount === 0 && !folderDoc.title.toLowerCase().includes(query)) {
+      return null;
+    }
+
+    return {
+      folder: folderDoc,
+      notes: leafDocs,
+      subgroups,
+      totalNoteCount,
+    };
+  }
+
+  const rootChildren = childrenByParent.get(rootParentId ?? "__root__") ?? [];
+  const directNotes: DocItem[] = [];
+  const topSubfolders: DocItem[] = [];
+
+  for (const child of rootChildren) {
+    if (child.subFileCount > 0 || child.isExplicitFolder) {
+      topSubfolders.push(child);
+    } else if (matchesDocSearch(child, query)) {
+      directNotes.push(child);
+    }
+  }
+
+  directNotes.sort((a, b) => compareDocs(a, b, options.sortBy, true));
+  topSubfolders.sort((a, b) => folderCollator.compare(a.title, b.title));
+
+  const groups: NoteFolderGroup[] = [];
+  let totalCount = directNotes.length;
+
+  for (const subDoc of topSubfolders) {
+    const group = buildGroup(subDoc);
+    if (group) {
+      groups.push(group);
+      totalCount += group.totalNoteCount;
+    }
+  }
+
+  return { directNotes, groups, folderNote, totalCount };
+}
+
+export function flattenVisibleGroupedNotes(
+  directNotes: DocItem[],
+  groups: NoteFolderGroup[],
+  collapsedGroupIds: Set<string>,
+  forceExpandAll = false,
+  directGroupId?: string
+): DocItem[] {
+  const includeDirect =
+    forceExpandAll || !directGroupId || !collapsedGroupIds.has(directGroupId);
+  const result: DocItem[] = includeDirect ? [...directNotes] : [];
+
+  function visit(group: NoteFolderGroup) {
+    if (!forceExpandAll && collapsedGroupIds.has(group.folder.id)) {
+      return;
+    }
+    result.push(...group.notes);
+    for (const sub of group.subgroups) {
+      visit(sub);
+    }
+  }
+
+  for (const group of groups) {
+    visit(group);
+  }
+  return result;
+}
+
+export function formatRelativeTime(
+  siyuanTimestamp: string,
+  now = new Date(),
+  labels: { today: string; yesterday: string } = { today: "今天", yesterday: "昨天" }
+): string {
+  if (!siyuanTimestamp || siyuanTimestamp.length < 8) return "";
+  const year = Number(siyuanTimestamp.slice(0, 4));
+  const month = Number(siyuanTimestamp.slice(4, 6));
+  const day = Number(siyuanTimestamp.slice(6, 8));
+  const hour = siyuanTimestamp.slice(8, 10) || "00";
+  const minute = siyuanTimestamp.slice(10, 12) || "00";
+
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
+    return "";
+  }
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfTarget = new Date(year, month - 1, day).getTime();
+  const diffDays = Math.round((startOfToday - startOfTarget) / 86_400_000);
+
+  if (diffDays === 0) {
+    return `${hour}:${minute}`;
+  }
+  if (diffDays === 1) {
+    return `${labels.yesterday} ${hour}:${minute}`;
+  }
+  if (year === now.getFullYear()) {
+    return `${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export function escapeSqlString(input: string): string {
+  return input.replace(/'/g, "''");
+}
+
+export function filterOutDeletedRows(
+  rows: RawDocRow[],
+  deletedIds: Set<string>
+): RawDocRow[] {
+  if (deletedIds.size === 0) return rows;
+  return rows.filter((row) => {
+    if (deletedIds.has(row.id)) return false;
+    const { ancestorIds } = parseDocPath(row.path);
+    return !ancestorIds.some((ancId) => deletedIds.has(ancId));
+  });
+}
+
+export function updateIalAttr(
+  ial: string | undefined,
+  key: string,
+  value: string
+): string {
+  const attrs = parseIal(ial);
+  if (value) {
+    attrs[key] = value;
+  } else {
+    delete attrs[key];
+  }
+  const pairs = Object.entries(attrs).map(([k, v]) => `${k}="${v}"`);
+  return pairs.length > 0 ? `{: ${pairs.join(" ")}}` : "";
+}
+
+export function groupNotesByDate(
+  notes: DocItem[],
+  sortBy: SortOrder,
+  now = new Date(),
+  labels: {
+    pinned: string;
+    today: string;
+    yesterday: string;
+    last7Days: string;
+    last30Days: string;
+  } = {
+    pinned: "置顶文档",
+    today: "今天",
+    yesterday: "昨天",
+    last7Days: "最近 7 天",
+    last30Days: "最近 30 天",
+  }
+): DateNoteGroup[] {
+  const pinnedNotes: DocItem[] = [];
+  const otherNotes: DocItem[] = [];
+  for (const note of notes) {
+    if (note.isPinned) {
+      pinnedNotes.push(note);
+    } else {
+      otherNotes.push(note);
+    }
+  }
+
+  const groups: DateNoteGroup[] = [];
+  if (pinnedNotes.length > 0) {
+    groups.push({ key: "pinned", label: labels.pinned, notes: pinnedNotes });
+  }
+
+  const useCreated = sortBy.startsWith("created");
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const bucketMap = new Map<string, DateNoteGroup>();
+
+  for (const note of otherNotes) {
+    const raw = useCreated ? note.created || note.updated : note.updated || note.created;
+    const year = Number(raw.slice(0, 4));
+    const month = Number(raw.slice(4, 6));
+    const day = Number(raw.slice(6, 8));
+
+    let key = "unknown";
+    let label = "未知日期";
+
+    if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day) && year > 1900) {
+      const startOfTarget = new Date(year, month - 1, day).getTime();
+      const diffDays = Math.round((startOfToday - startOfTarget) / 86_400_000);
+
+      if (diffDays <= 0) {
+        key = "today";
+        label = labels.today;
+      } else if (diffDays === 1) {
+        key = "yesterday";
+        label = labels.yesterday;
+      } else if (diffDays <= 7) {
+        key = "last7";
+        label = labels.last7Days;
+      } else if (diffDays <= 30) {
+        key = "last30";
+        label = labels.last30Days;
+      } else {
+        key = `${year}-${String(month).padStart(2, "0")}`;
+        label = `${year}-${String(month).padStart(2, "0")}`;
+      }
+    }
+
+    let bucket = bucketMap.get(key);
+    if (!bucket) {
+      bucket = { key, label, notes: [] };
+      bucketMap.set(key, bucket);
+      groups.push(bucket);
+    }
+    bucket.notes.push(note);
+  }
+
+  return groups;
+}
+
+export function resolveFolderAppearance(
+  config: NavigatorConfig,
+  scopeKey: string | null
+): {
+  mode: ListDensityMode;
+  titleRows: 1 | 2 | 3;
+  previewRows: 1 | 2 | 3;
+  textCount: TextCountDisplay;
+  hasOverride: boolean;
+} {
+  const override = scopeKey ? config.folderAppearances[scopeKey] : undefined;
+  return {
+    mode: override?.mode ?? config.listMode,
+    titleRows: override?.titleRows ?? config.fileNameRows,
+    previewRows: override?.previewRows ?? config.previewRows,
+    textCount: override?.textCount ?? config.textCountDisplay,
+    hasOverride: Boolean(
+      override &&
+        (override.mode !== undefined ||
+          override.titleRows !== undefined ||
+          override.previewRows !== undefined ||
+          override.textCount !== undefined)
+    ),
+  };
+}
+
+export function getDateActivityMap(docs: DocItem[]): Map<string, number> {
+  const counts = new Map<string, Set<string>>();
+  for (const doc of docs) {
+    for (const raw of [doc.updated, doc.created]) {
+      if (!raw || raw.length < 8) continue;
+      const dateKey = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
+      let set = counts.get(dateKey);
+      if (!set) {
+        set = new Set<string>();
+        counts.set(dateKey, set);
+      }
+      set.add(doc.id);
+    }
+  }
+  const result = new Map<string, number>();
+  for (const [k, set] of counts.entries()) {
+    result.set(k, set.size);
+  }
+  return result;
+}
+
+export function countTextStats(text: string): TextStats {
+  if (!text) return { chars: 0, words: 0 };
+  const chars = text.replace(/\s+/g, "").length;
+  const cjkMatches = text.match(/[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/g);
+  const cjkCount = cjkMatches ? cjkMatches.length : 0;
+  const nonCjk = text.replace(/[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/g, " ").trim();
+  const latinWords = nonCjk ? nonCjk.split(/\s+/).filter(Boolean).length : 0;
+  return { chars, words: cjkCount + latinWords };
+}
+
+export function getWorkspaceName(
+  workspaceDir?: string,
+  fallback = "Workspace"
+): string {
+  const cleaned = (workspaceDir ?? "").trim().replace(/[\\/]+$/, "");
+  if (!cleaned) return fallback;
+  const parts = cleaned.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || fallback;
+}
+
+export function filterNotebookRootDocs(
+  docs: DocItem[],
+  notebooks: SiyuanNotebook[]
+): DocItem[] {
+  if (docs.length === 0 || notebooks.length === 0) return docs;
+  const notebookNameById = new Map<string, string>();
+  for (const nb of notebooks) {
+    const normalized = (nb.name || "").trim().toLowerCase();
+    if (normalized) {
+      notebookNameById.set(nb.id, normalized);
+    }
+  }
+  if (notebookNameById.size === 0) return docs;
+
+  return docs.filter((doc) => {
+    if (doc.parentDocId !== null || doc.subFileCount > 0) {
+      return true;
+    }
+    const nbName = notebookNameById.get(doc.notebookId);
+    if (!nbName) return true;
+    return doc.title.trim().toLowerCase() !== nbName;
+  });
+}
+
+export function clampSwipeDelta(
+  currentView: "nav" | "list",
+  deltaX: number,
+  containerWidth: number
+): number {
+  const width = Math.max(1, containerWidth);
+  if (currentView === "list") {
+    return Math.max(0, Math.min(width, deltaX));
+  }
+  return Math.max(-width, Math.min(0, deltaX));
+}
+
+export function computeSinglePaneProgress(
+  currentView: "nav" | "list",
+  swipeOffsetPx: number,
+  containerWidth: number
+): number {
+  const width = Math.max(1, containerWidth);
+  const clamped = clampSwipeDelta(currentView, swipeOffsetPx, width);
+  if (currentView === "list") {
+    return Math.max(0, Math.min(1, 1 - clamped / width));
+  }
+  return Math.max(0, Math.min(1, -clamped / width));
+}
+
+export function decideSwipeTarget(params: {
+  currentView: "nav" | "list";
+  deltaX: number;
+  velocityX: number;
+  containerWidth: number;
+}): "nav" | "list" {
+  const { currentView, deltaX, velocityX, containerWidth } = params;
+  const distanceThreshold = Math.max(48, Math.max(1, containerWidth) * 0.22);
+  if (currentView === "list") {
+    if (deltaX >= distanceThreshold || (deltaX >= 22 && velocityX >= 0.35)) {
+      return "nav";
+    }
+    return "list";
+  }
+  if (-deltaX >= distanceThreshold || (-deltaX >= 22 && velocityX <= -0.35)) {
+    return "list";
+  }
+  return "nav";
+}

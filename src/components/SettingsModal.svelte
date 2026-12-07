@@ -1,0 +1,538 @@
+<script lang="ts">
+  import { showMessage } from "siyuan";
+  import { FOLDER_COLOR_SWATCHES } from "../core/mapper";
+  import type { NavigatorStore } from "../core/store.svelte";
+
+  interface Props {
+    store: NavigatorStore;
+  }
+
+  let { store }: Props = $props();
+
+  type TabId = "general" | "nav" | "list" | "cards";
+  let activeTab = $state<TabId>("general");
+
+  function handleReset() {
+    store.resetConfig();
+    showMessage(store.t("settingResetDone"), 2000, "info");
+  }
+</script>
+
+<div class="nn-settings-root">
+  <aside class="nn-settings-sidebar">
+    <button
+      type="button"
+      class="nn-settings-tab"
+      class:is-active={activeTab === "general"}
+      onclick={() => (activeTab = "general")}
+    >
+      {store.t("settingsTabGeneral")}
+    </button>
+    <button
+      type="button"
+      class="nn-settings-tab"
+      class:is-active={activeTab === "nav"}
+      onclick={() => (activeTab = "nav")}
+    >
+      {store.t("settingsTabNav")}
+    </button>
+    <button
+      type="button"
+      class="nn-settings-tab"
+      class:is-active={activeTab === "list"}
+      onclick={() => (activeTab = "list")}
+    >
+      {store.t("settingsTabList")}
+    </button>
+    <button
+      type="button"
+      class="nn-settings-tab"
+      class:is-active={activeTab === "cards"}
+      onclick={() => (activeTab = "cards")}
+    >
+      {store.t("settingsTabCards")}
+    </button>
+
+    <div class="nn-settings-sidebar-spacer"></div>
+
+    <button type="button" class="nn-settings-reset-btn" onclick={handleReset}>
+      {store.t("settingResetAll")}
+    </button>
+  </aside>
+
+  <div class="nn-settings-content">
+    {#if activeTab === "general"}
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingOrientation")}</div>
+          <div class="nn-setting-desc">{store.t("settingOrientationDesc")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={store.config.dualPaneOrientation}
+          onchange={(e) =>
+            store.setDualPaneOrientation(
+              e.currentTarget.value as "horizontal" | "vertical"
+            )}
+        >
+          <option value="horizontal">{store.t("orientationHorizontal")}</option>
+          <option value="vertical">{store.t("orientationVertical")}</option>
+        </select>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">
+            {store.t("settingNarrowBreakpoint")} ({store.config.narrowBreakpoint}px)
+          </div>
+          <div class="nn-setting-desc">{store.t("settingNarrowBreakpointDesc")}</div>
+        </div>
+        <input
+          type="range"
+          min="280"
+          max="520"
+          step="10"
+          value={store.config.narrowBreakpoint}
+          oninput={(e) =>
+            store.updateConfig({ narrowBreakpoint: Number(e.currentTarget.value) })}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("autoRevealActiveDoc")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.autoRevealActiveDoc}
+          onchange={() => store.toggleViewOption("autoRevealActiveDoc")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingConfirmDelete")}</div>
+          <div class="nn-setting-desc">{store.t("settingConfirmDeleteDesc")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.confirmBeforeDelete}
+          onchange={() => store.toggleViewOption("confirmBeforeDelete")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingShowShortcuts")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showShortcutsSection}
+          onchange={() => store.toggleViewOption("showShortcutsSection")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingShowTagsSection")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showTagsSection}
+          onchange={() => store.toggleViewOption("showTagsSection")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingShowUntagged")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showUntagged}
+          onchange={() => store.toggleViewOption("showUntagged")}
+        />
+      </div>
+    {:else if activeTab === "nav"}
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingRainbowMode")}</div>
+          <div class="nn-setting-desc">{store.t("settingRainbowModeDesc")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={store.config.navRainbowMode}
+          onchange={(e) =>
+            store.setNavRainbowMode(e.currentTarget.value as "none" | "icon" | "bar")}
+        >
+          <option value="none">{store.t("rainbowNone")}</option>
+          <option value="icon">{store.t("rainbowIcon")}</option>
+          <option value="bar">{store.t("rainbowBar")}</option>
+        </select>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingIndentGuides")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showIndentGuides}
+          onchange={() => store.toggleViewOption("showIndentGuides")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingShowNoteCount")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showNoteCount}
+          onchange={() => store.toggleViewOption("showNoteCount")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingSeparateCounts")}</div>
+          <div class="nn-setting-desc">{store.t("settingSeparateCountsDesc")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.separateNoteCounts}
+          onchange={() => store.toggleViewOption("separateNoteCounts")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">
+            {store.t("settingNavItemHeight")} ({store.config.navItemHeight}px)
+          </div>
+        </div>
+        <input
+          type="range"
+          min="24"
+          max="36"
+          step="1"
+          value={store.config.navItemHeight}
+          oninput={(e) =>
+            store.updateConfig({ navItemHeight: Number(e.currentTarget.value) })}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">
+            {store.t("settingNavIndent")} ({store.config.navIndent}px)
+          </div>
+        </div>
+        <input
+          type="range"
+          min="10"
+          max="22"
+          step="1"
+          value={store.config.navIndent}
+          oninput={(e) =>
+            store.updateConfig({ navIndent: Number(e.currentTarget.value) })}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingDesktopBg")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={store.config.desktopBackground}
+          onchange={(e) =>
+            store.setDesktopBackground(e.currentTarget.value as "separate" | "unified")}
+        >
+          <option value="separate">{store.t("bgSeparate")}</option>
+          <option value="unified">{store.t("bgUnified")}</option>
+        </select>
+      </div>
+    {:else if activeTab === "list"}
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingListMode")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={store.config.listMode}
+          onchange={(e) =>
+            store.setListMode(e.currentTarget.value as "standard" | "compact")}
+        >
+          <option value="standard">{store.t("listModeStandard")}</option>
+          <option value="compact">{store.t("listModeCompact")}</option>
+        </select>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingNoteGrouping")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={store.config.noteGrouping}
+          onchange={(e) =>
+            store.setNoteGrouping(e.currentTarget.value as "folder" | "date" | "none")}
+        >
+          <option value="folder">{store.t("groupingFolder")}</option>
+          <option value="date">{store.t("groupingDate")}</option>
+          <option value="none">{store.t("groupingNone")}</option>
+        </select>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingStickyHeaders")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.stickyGroupHeaders}
+          onchange={() => store.toggleViewOption("stickyGroupHeaders")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("showFolderNoteBanner")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showFolderNoteBanner}
+          onchange={() => store.toggleViewOption("showFolderNoteBanner")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingHideNotebookRootDoc")}</div>
+          <div class="nn-setting-desc">{store.t("settingHideNotebookRootDocDesc")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.hideNotebookRootDoc}
+          onchange={() => store.toggleViewOption("hideNotebookRootDoc")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingQuickActions")}</div>
+          <div class="nn-setting-desc">{store.t("settingQuickActionsDesc")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showQuickActions}
+          onchange={() => store.toggleViewOption("showQuickActions")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingTaskProgress")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showTaskProgress}
+          onchange={() => store.toggleViewOption("showTaskProgress")}
+        />
+      </div>
+    {:else if activeTab === "cards"}
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingTitleRows")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={String(store.config.fileNameRows)}
+          onchange={(e) =>
+            store.updateConfig({ fileNameRows: Number(e.currentTarget.value) as 1 | 2 | 3 })}
+        >
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+        </select>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("textCountLabel")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={store.config.textCountDisplay}
+          onchange={(e) =>
+            store.setTextCountDisplay(e.currentTarget.value as "none" | "chars" | "words")}
+        >
+          <option value="none">{store.t("textCountNone")}</option>
+          <option value="chars">{store.t("textCountChars")}</option>
+          <option value="words">{store.t("textCountWords")}</option>
+        </select>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("showPreview")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showPreview}
+          onchange={() => store.toggleViewOption("showPreview")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingPreviewRows")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={String(store.config.previewRows)}
+          onchange={(e) =>
+            store.updateConfig({ previewRows: Number(e.currentTarget.value) as 1 | 2 | 3 })}
+        >
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+        </select>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingSkipHeadings")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.skipHeadingsInPreview}
+          onchange={() => store.toggleViewOption("skipHeadingsInPreview")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingSkipCodeBlocks")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.skipCodeBlocksInPreview}
+          onchange={() => store.toggleViewOption("skipCodeBlocksInPreview")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingShowFeatureImage")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showFeatureImage}
+          onchange={() => store.toggleViewOption("showFeatureImage")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingFeatureImageSize")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={String(store.config.featureImageSize)}
+          onchange={(e) =>
+            store.setFeatureImageSize(Number(e.currentTarget.value) as 48 | 64 | 80)}
+        >
+          <option value="48">48px</option>
+          <option value="64">64px</option>
+          <option value="80">80px</option>
+        </select>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("showDate")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showDate}
+          onchange={() => store.toggleViewOption("showDate")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("showTags")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showTags}
+          onchange={() => store.toggleViewOption("showTags")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">
+            {store.t("settingUiScale")} ({store.config.uiScale}%)
+          </div>
+        </div>
+        <input
+          type="range"
+          min="90"
+          max="110"
+          step="5"
+          value={store.config.uiScale}
+          oninput={(e) => store.updateConfig({ uiScale: Number(e.currentTarget.value) })}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingAccentColor")}</div>
+        </div>
+        <div class="nn-swatch-row">
+          <button
+            type="button"
+            class="nn-swatch-theme-btn"
+            class:is-selected={!store.config.accentColor}
+            onclick={() => store.updateConfig({ accentColor: "" })}
+          >
+            {store.t("settingAccentTheme")}
+          </button>
+          {#each FOLDER_COLOR_SWATCHES as sw (sw.hex)}
+            <button
+              type="button"
+              class="nn-swatch-dot"
+              class:is-selected={store.config.accentColor === sw.hex}
+              style="background: {sw.hex}"
+              title={sw.name}
+              aria-label={sw.name}
+              onclick={() => store.updateConfig({ accentColor: sw.hex })}
+            ></button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+  </div>
+</div>

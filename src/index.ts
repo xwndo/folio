@@ -1,0 +1,205 @@
+import { Dialog, Plugin, getActiveEditor, getFrontend } from "siyuan";
+import { mount, unmount } from "svelte";
+import NavigatorApp from "./components/NavigatorApp.svelte";
+import SettingsModal from "./components/SettingsModal.svelte";
+import { NavigatorStore } from "./core/store.svelte";
+import "./index.css";
+
+const PLUGIN_DOCK_TYPE = "folio-dock";
+
+const RELEVANT_WS_CMDS = new Set([
+  "transactions",
+  "create",
+  "createDoc",
+  "remove",
+  "removeDoc",
+  "rename",
+  "move",
+  "moveDoc",
+  "mount",
+  "unmount",
+  "savedoc",
+  "reloadFiletree",
+  "databaseIndexCommit",
+  "reindexing",
+  "syncMergeResult",
+  "setAttr",
+  "setAttrs",
+]);
+
+export default class FolioPlugin extends Plugin {
+  private store!: NavigatorStore;
+  private mountedInstances = new Map<Element, Record<string, unknown>>();
+  private settingsDialog: Dialog | null = null;
+  private settingsInstance: Record<string, unknown> | null = null;
+
+  private handleWsMain = (event: CustomEvent<{ cmd: string; data?: { ids?: string[] } }>) => {
+    const cmd = event.detail?.cmd;
+    if (!cmd) return;
+
+    if (cmd === "removeDoc") {
+      const ids = Array.isArray(event.detail?.data?.ids) ? event.detail.data.ids : [];
+      if (ids.length > 0) {
+        this.store.handleExternalRemoveDocs(ids);
+        return;
+      }
+    }
+
+    if (RELEVANT_WS_CMDS.has(cmd)) {
+      this.store.scheduleRefresh(cmd === "databaseIndexCommit" ? 120 : 350);
+    }
+  };
+
+  private handleNotebookChange = () => {
+    this.store.scheduleRefresh(200);
+  };
+
+  private handleProtyleChange = (
+    event: CustomEvent<{ protyle: { block?: { rootID?: string } } }>
+  ) => {
+    const rootId = event.detail?.protyle?.block?.rootID;
+    if (rootId) {
+      this.store.onActiveDocChanged(rootId);
+    }
+  };
+
+  onload(): void {
+    this.store = new NavigatorStore(this, `${this.name}${PLUGIN_DOCK_TYPE}`);
+
+    this.addIcons(`
+      <symbol id="iconFolio" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M6.5 2A2.5 2.5 0 0 0 4 4.5v15A2.5 2.5 0 0 0 6.5 22h11a2.5 2.5 0 0 0 2.5-2.5v-15A2.5 2.5 0 0 0 17.5 2h-11ZM6.5 3.8H8v16.4H6.5a.7.7 0 0 1-.7-.7v-15a.7.7 0 0 1 .7-.7Zm3.3 0h7.7a.7.7 0 0 1 .7.7v15a.7.7 0 0 1-.7.7H9.8V3.8Zm2.45 4.45a.9.9 0 0 0 0 1.8h2.68l-3.96 3.96a.9.9 0 1 0 1.27 1.27l3.96-3.96v2.68a.9.9 0 1 0 1.8 0V9.15a.9.9 0 0 0-.9-.9h-4.85Z"/>
+      </symbol>
+    `);
+
+    const mountApp = (rootEl: Element) => {
+      if (this.mountedInstances.has(rootEl)) {
+        return;
+      }
+      const htmlEl = rootEl as HTMLElement;
+      htmlEl.classList.add("nn-dock-host");
+      const instance = mount(NavigatorApp, {
+        target: htmlEl,
+        props: { store: this.store },
+      });
+      this.mountedInstances.set(rootEl, instance);
+    };
+
+    const unmountApp = (rootEl: Element) => {
+      const instance = this.mountedInstances.get(rootEl);
+      if (instance) {
+        void unmount(instance);
+        this.mountedInstances.delete(rootEl);
+      }
+    };
+
+    this.addDock({
+      type: PLUGIN_DOCK_TYPE,
+      config: {
+        position: "LeftTop",
+        size: { width: 520, height: 0 },
+        icon: "iconFolio",
+        title: this.i18n.pluginTitle || "Folio",
+        hotkey: "⌥⌘N",
+      },
+      data: {},
+      init(dock) {
+        mountApp(dock.element);
+      },
+      destroy() {
+        unmountApp(this.element);
+      },
+    });
+
+    this.addCommand({
+      langKey: "cmdRevealDoc",
+      hotkey: "⇧⌘R",
+      callback: () => {
+        const editor = getActiveEditor(false);
+        const docId = editor?.protyle?.block?.rootID;
+        if (docId) {
+          this.store.revealDoc(docId, true);
+        }
+      },
+    });
+
+    this.addCommand({
+      langKey: "cmdNewNote",
+      callback: () => {
+        void this.store.createNote();
+      },
+    });
+
+    this.eventBus.on("ws-main", this.handleWsMain);
+    this.eventBus.on("switch-protyle", this.handleProtyleChange);
+    this.eventBus.on("loaded-protyle-static", this.handleProtyleChange);
+    this.eventBus.on("opened-notebook", this.handleNotebookChange);
+    this.eventBus.on("closed-notebook", this.handleNotebookChange);
+  }
+
+  onLayoutReady(): void {
+    const editor = getActiveEditor(false);
+    const rootId = editor?.protyle?.block?.rootID;
+    if (rootId) {
+      this.store.onActiveDocChanged(rootId);
+    }
+  }
+
+  openSetting(): void {
+    if (this.settingsDialog) {
+      this.settingsDialog.destroy();
+      this.settingsDialog = null;
+    }
+
+    let mountedRef: Record<string, unknown> | null = null;
+    const frontend = getFrontend();
+    const isMobile = frontend === "mobile" || frontend === "browser-mobile";
+    const dialog = new Dialog({
+      title: this.i18n.settingsTitle || "Folio Settings",
+      content: '<div class="nn-settings-dialog-host"></div>',
+      width: isMobile ? "94vw" : "760px",
+      height: isMobile ? "82vh" : "600px",
+      destroyCallback: () => {
+        if (mountedRef) {
+          void unmount(mountedRef);
+          mountedRef = null;
+        }
+        this.settingsInstance = null;
+        this.settingsDialog = null;
+      },
+    });
+
+    const host = dialog.element.querySelector(".nn-settings-dialog-host") as HTMLElement | null;
+    if (host) {
+      mountedRef = mount(SettingsModal, {
+        target: host,
+        props: { store: this.store },
+      });
+      this.settingsInstance = mountedRef;
+    }
+    this.settingsDialog = dialog;
+  }
+
+  onunload(): void {
+    this.eventBus.off("ws-main", this.handleWsMain);
+    this.eventBus.off("switch-protyle", this.handleProtyleChange);
+    this.eventBus.off("loaded-protyle-static", this.handleProtyleChange);
+    this.eventBus.off("opened-notebook", this.handleNotebookChange);
+    this.eventBus.off("closed-notebook", this.handleNotebookChange);
+
+    if (this.settingsInstance) {
+      void unmount(this.settingsInstance);
+      this.settingsInstance = null;
+    }
+    if (this.settingsDialog) {
+      this.settingsDialog.destroy();
+      this.settingsDialog = null;
+    }
+
+    for (const instance of this.mountedInstances.values()) {
+      void unmount(instance);
+    }
+    this.mountedInstances.clear();
+    this.store.destroy();
+  }
+}
