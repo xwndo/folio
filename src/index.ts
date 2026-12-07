@@ -74,7 +74,15 @@ export default class FolioPlugin extends Plugin {
 
     const mountApp = (rootEl: Element) => {
       if (this.mountedInstances.has(rootEl)) {
-        return;
+        if (rootEl.childElementCount > 0) {
+          this.store.ensureLoaded();
+          return;
+        }
+        const stale = this.mountedInstances.get(rootEl);
+        if (stale) {
+          void unmount(stale);
+        }
+        this.mountedInstances.delete(rootEl);
       }
       const htmlEl = rootEl as HTMLElement;
       htmlEl.classList.add("nn-dock-host");
@@ -93,6 +101,8 @@ export default class FolioPlugin extends Plugin {
       }
     };
 
+    const pluginStore = this.store;
+
     this.addDock({
       type: PLUGIN_DOCK_TYPE,
       config: {
@@ -105,6 +115,9 @@ export default class FolioPlugin extends Plugin {
       data: {},
       init(dock) {
         mountApp(dock.element);
+      },
+      update() {
+        pluginStore.ensureLoaded();
       },
       destroy() {
         unmountApp(this.element);

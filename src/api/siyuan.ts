@@ -12,11 +12,34 @@ interface ApiEnvelope<T = unknown> {
   data: T;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error(`Request timeout (${ms}ms): ${label}`));
+    }, ms);
+    promise.then(
+      (val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 async function postKernel<T>(
   url: Parameters<typeof fetchSyncPost>[0],
-  data: Record<string, unknown> = {}
+  data: Record<string, unknown> = {},
+  timeoutMs = 15000
 ): Promise<T> {
-  const res = (await fetchSyncPost(url, data as never)) as ApiEnvelope<T>;
+  const res = (await withTimeout(
+    fetchSyncPost(url, data as never) as Promise<ApiEnvelope<T>>,
+    timeoutMs,
+    String(url)
+  )) as ApiEnvelope<T>;
   if (!res || res.code !== 0) {
     throw new Error(res?.msg || `SiYuan API failed: ${url}`);
   }
@@ -28,7 +51,20 @@ export async function lsNotebooks(): Promise<SiyuanNotebook[]> {
     "/api/notebook/lsNotebooks",
     {}
   );
-  return (data?.notebooks ?? []).filter((nb) => !nb.closed);
+  const openNotebooks = (data?.notebooks ?? []).filter((nb) => !nb.closed);
+  if (openNotebooks.length > 0) {
+    return openNotebooks;
+  }
+  const fallbackNotebooks = window.siyuan?.notebooks ?? [];
+  return fallbackNotebooks
+    .filter((nb) => !nb.closed)
+    .map((nb) => ({
+      id: nb.id,
+      name: nb.name,
+      icon: nb.icon || "",
+      sort: nb.sort ?? 0,
+      closed: Boolean(nb.closed),
+    }));
 }
 
 export async function fetchAllDocsViaSql(notebookIds: string[]): Promise<RawDocRow[]> {
@@ -36,7 +72,9 @@ export async function fetchAllDocsViaSql(notebookIds: string[]): Promise<RawDocR
   const inClause = notebookIds.map((id) => `'${escapeSqlString(id)}'`).join(", ");
   const stmt = `SELECT id, box, path, hpath, content, tag, created, updated, ial FROM blocks WHERE type = 'd' AND box IN (${inClause}) ORDER BY updated DESC LIMIT 10000`;
   const rows = await postKernel<Array<RawDocRow | null>>("/api/query/sql", { stmt });
-  return (rows ?? []).filter((r): r is RawDocRow => Boolean(r && r.id));
+  return (rows ?? []).filter(
+    (r): r is RawDocRow => Boolean(r && r.id && typeof r.path === "string")
+  );
 }
 
 export async function fetchDocMetaBatchViaSql(options: {

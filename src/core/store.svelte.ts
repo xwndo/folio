@@ -85,6 +85,8 @@ export class NavigatorStore {
   private textStatsPendingKeys = new Set<string>();
   private deletedTombstones = new Map<string, number>();
   private initialized = false;
+  private initPromise: Promise<void> | null = null;
+  private refreshSeq = 0;
 
   previewFlagsKey = $derived.by(
     () => `${this.config.skipHeadingsInPreview ? 1 : 0}${this.config.skipCodeBlocksInPreview ? 1 : 0}`
@@ -269,10 +271,11 @@ export class NavigatorStore {
     this.dockType = dockType;
     const frontend = typeof getFrontend === "function" ? getFrontend() : "desktop";
     this.isMobile = frontend === "mobile" || frontend === "browser-mobile";
+    this.isCompactMode = this.isMobile;
   }
 
   t(key: string, params?: Record<string, string | number>): string {
-    let text = this.plugin.i18n[key] ?? key;
+    let text = this.plugin.i18n?.[key] ?? key;
     if (params) {
       for (const [k, v] of Object.entries(params)) {
         text = text.replaceAll(`{${k}}`, String(v));
@@ -282,35 +285,57 @@ export class NavigatorStore {
   }
 
   async init(): Promise<void> {
+    if (this.initPromise) {
+      return this.initPromise;
+    }
     if (this.initialized) return;
     this.initialized = true;
 
-    try {
-      const saved = await this.plugin.loadData(CONFIG_STORAGE);
-      if (saved && typeof saved === "object") {
-        const merged: NavigatorConfig = {
-          ...DEFAULT_CONFIG,
-          ...saved,
-          hiddenNodeIds: Array.isArray(saved.hiddenNodeIds) ? saved.hiddenNodeIds : [],
-          folderAppearances:
-            saved.folderAppearances && typeof saved.folderAppearances === "object"
-              ? saved.folderAppearances
-              : {},
-          collapsedIds: Array.isArray(saved.collapsedIds) ? saved.collapsedIds : [],
-          collapsedListGroupIds: Array.isArray(saved.collapsedListGroupIds)
-            ? saved.collapsedListGroupIds
-            : [],
-        };
-        if (saved.noteGrouping === undefined && saved.groupBySubfolder === false) {
-          merged.noteGrouping = "none";
+    this.initPromise = (async () => {
+      try {
+        const saved = await Promise.race([
+          this.plugin.loadData(CONFIG_STORAGE),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 5000)),
+        ]);
+        if (saved && typeof saved === "object") {
+          const merged: NavigatorConfig = {
+            ...DEFAULT_CONFIG,
+            ...saved,
+            hiddenNodeIds: Array.isArray(saved.hiddenNodeIds) ? saved.hiddenNodeIds : [],
+            folderAppearances:
+              saved.folderAppearances && typeof saved.folderAppearances === "object"
+                ? saved.folderAppearances
+                : {},
+            collapsedIds: Array.isArray(saved.collapsedIds) ? saved.collapsedIds : [],
+            collapsedListGroupIds: Array.isArray(saved.collapsedListGroupIds)
+              ? saved.collapsedListGroupIds
+              : [],
+          };
+          if (saved.noteGrouping === undefined && saved.groupBySubfolder === false) {
+            merged.noteGrouping = "none";
+          }
+          this.config = merged;
         }
-        this.config = merged;
+      } catch {
+        // Fallback to default config if file does not exist yet
       }
-    } catch {
-      // Fallback to default config if file does not exist yet
-    }
 
-    await this.refresh(false);
+      await this.refresh(false);
+    })().finally(() => {
+      this.initPromise = null;
+    });
+
+    return this.initPromise;
+  }
+
+  ensureLoaded(): void {
+    if (!this.initialized) {
+      void this.init();
+      return;
+    }
+    if (this.rawRows.length === 0 && !this.loading) {
+      void this.refresh(false);
+    }
   }
 
   destroy(): void {
@@ -371,6 +396,7 @@ export class NavigatorStore {
   }
 
   async refresh(silent = false): Promise<void> {
+    const seq = ++this.refreshSeq;
     if (!silent) {
       this.loading = true;
     }
@@ -378,6 +404,7 @@ export class NavigatorStore {
 
     try {
       const nbs = await lsNotebooks();
+      if (seq !== this.refreshSeq) return;
       this.notebooks = nbs;
 
       if (nbs.length === 0) {
@@ -386,6 +413,7 @@ export class NavigatorStore {
       }
 
       const rawFetched = await fetchAllDocsViaSql(nbs.map((n) => n.id));
+      if (seq !== this.refreshSeq) return;
       const rows = filterOutDeletedRows(rawFetched, this.getActiveDeletedIds());
       this.rawRows = rows;
 
@@ -395,9 +423,11 @@ export class NavigatorStore {
       // Load previews, feature images, and task counts for currently visible notes
       void this.ensureVisibleMeta();
     } catch (err) {
-      this.error = err instanceof Error ? err.message : String(err);
+      if (seq === this.refreshSeq) {
+        this.error = err instanceof Error ? err.message : String(err);
+      }
     } finally {
-      if (!silent) {
+      if (seq === this.refreshSeq) {
         this.loading = false;
       }
     }
@@ -573,7 +603,8 @@ export class NavigatorStore {
   openDoc(docId: string, splitRight = false): void {
     this.activeDocId = docId;
     if (this.isMobile) {
-      openMobileFileById(this.plugin.app, docId);
+      const notebookId = this.treeData.docById.get(docId)?.notebookId;
+      openMobileFileById(this.plugin.app, docId, undefined, undefined, notebookId);
       return;
     }
     void openTab({

@@ -81,13 +81,13 @@ export function formatSiyuanIcon(icon?: string): DocIcon {
   return { type: "emoji", value: trimmed };
 }
 
-export function parseDocPath(docPath: string): {
+export function parseDocPath(docPath?: string | null): {
   docId: string;
   parentDocId: string | null;
   depth: number;
   ancestorIds: string[];
 } {
-  const clean = docPath.replace(/^\/+/, "").replace(/\.sy$/i, "");
+  const clean = (docPath ?? "").replace(/^\/+/, "").replace(/\.sy$/i, "");
   if (!clean) {
     return { docId: "", parentDocId: null, depth: 0, ancestorIds: [] };
   }
@@ -473,17 +473,23 @@ export function compareDocs(a: DocItem, b: DocItem, sortBy: SortOrder, pinFirst 
 
   switch (sortBy) {
     case "updated-desc":
-      return b.updated.localeCompare(a.updated);
+      return (b.updated || "").localeCompare(a.updated || "");
     case "updated-asc":
-      return a.updated.localeCompare(b.updated);
+      return (a.updated || "").localeCompare(b.updated || "");
     case "created-desc":
-      return b.created.localeCompare(a.created);
+      return (b.created || "").localeCompare(a.created || "");
     case "created-asc":
-      return a.created.localeCompare(b.created);
+      return (a.created || "").localeCompare(b.created || "");
     case "title-asc":
-      return a.title.localeCompare(b.title, "zh-CN", { numeric: true, sensitivity: "base" });
+      return (a.title || "").localeCompare(b.title || "", "zh-CN", {
+        numeric: true,
+        sensitivity: "base",
+      });
     case "title-desc":
-      return b.title.localeCompare(a.title, "zh-CN", { numeric: true, sensitivity: "base" });
+      return (b.title || "").localeCompare(a.title || "", "zh-CN", {
+        numeric: true,
+        sensitivity: "base",
+      });
   }
 }
 
@@ -748,6 +754,7 @@ export function filterOutDeletedRows(
 ): RawDocRow[] {
   if (deletedIds.size === 0) return rows;
   return rows.filter((row) => {
+    if (!row || !row.id) return false;
     if (deletedIds.has(row.id)) return false;
     const { ancestorIds } = parseDocPath(row.path);
     return !ancestorIds.some((ancId) => deletedIds.has(ancId));

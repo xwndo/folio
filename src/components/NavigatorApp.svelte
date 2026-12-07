@@ -98,9 +98,15 @@
     const el = rootEl;
 
     const updateWidth = (w?: number) => {
-      const width = Math.max(1, w ?? el.getBoundingClientRect().width ?? 360);
-      containerWidth = width;
-      store.isCompactMode = width < compactThreshold();
+      const measured = w !== undefined ? w : el.getBoundingClientRect().width;
+      if (measured <= 0) {
+        if (store.isMobile) {
+          store.isCompactMode = true;
+        }
+        return;
+      }
+      containerWidth = measured;
+      store.isCompactMode = measured < compactThreshold();
     };
     updateWidth();
 
@@ -215,9 +221,13 @@
   $effect(() => {
     const threshold = compactThreshold();
     if (rootEl) {
-      const width = Math.max(1, rootEl.getBoundingClientRect().width || 360);
-      containerWidth = width;
-      store.isCompactMode = width < threshold;
+      const rectW = rootEl.getBoundingClientRect().width;
+      if (rectW > 0) {
+        containerWidth = rectW;
+        store.isCompactMode = rectW < threshold;
+      } else if (store.isMobile) {
+        store.isCompactMode = true;
+      }
     }
   });
 

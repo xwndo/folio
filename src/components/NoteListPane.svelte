@@ -278,9 +278,27 @@
     onkeydown={handleListKeyDown}
   >
   {#if store.error}
-      <div class="nn-state-box is-error">{store.error}</div>
+      <div class="nn-state-box is-error">
+        <div>{store.error}</div>
+        <button
+          type="button"
+          class="b3-button b3-button--outline nn-retry-btn"
+          onclick={() => void store.refresh(false)}
+        >
+          {store.t("refresh")}
+        </button>
+      </div>
     {:else if store.loading && store.docs.length === 0}
-      <div class="nn-state-box">{store.t("loading")}</div>
+      <div class="nn-state-box">
+        <div>{store.t("loading")}</div>
+        <button
+          type="button"
+          class="b3-button b3-button--outline nn-retry-btn"
+          onclick={() => void store.refresh(false)}
+        >
+          {store.t("refresh")}
+        </button>
+      </div>
     {:else if store.isGroupedView && store.groupedResult}
       {#if store.groupedResult.directNotes.length === 0 && store.groupedResult.groups.length === 0}
         <div class="nn-state-box">

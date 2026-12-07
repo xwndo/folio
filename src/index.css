@@ -1,6 +1,8 @@
 .nn-dock-host {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
   height: 100%;
   width: 100%;
   overflow: hidden;
@@ -738,6 +740,10 @@
 
 .nn-state-box.is-error {
   color: var(--b3-theme-error, #e53935);
+}
+
+.nn-retry-btn {
+  margin-top: 10px;
 }
 
 /* Multi-level subfolder grouping in middle pane */
