@@ -104,7 +104,7 @@
   </div>
 
   <div class="nn-calendar-weekdays">
-    {#each weekdays as wd (wd)}
+    {#each weekdays as wd, idx (`${idx}-${wd}`)}
       <span>{wd}</span>
     {/each}
   </div>

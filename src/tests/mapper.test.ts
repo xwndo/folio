@@ -1017,4 +1017,41 @@ describe("file tree fallback mapping", () => {
     });
     expect(flat.notes).toHaveLength(3);
   });
+
+  it("deduplicates duplicate doc rows and duplicate notebooks before tree and list mapping", () => {
+    const dupDocs = buildDocItems([
+      {
+        id: "dup-doc",
+        box: "nb-1",
+        path: "/dup-doc.sy",
+        hpath: "/Note A",
+        content: "Note A",
+        created: "20250315080000",
+        updated: "20250315080000",
+      },
+      {
+        id: "dup-doc",
+        box: "nb-1",
+        path: "/dup-doc.sy",
+        hpath: "/Note A",
+        content: "Note A",
+        created: "20250315080000",
+        updated: "20250315080000",
+      },
+    ]);
+    expect(dupDocs).toHaveLength(1);
+
+    const dupNotebooks: SiyuanNotebook[] = [
+      { id: "nb-1", name: "Work", icon: "", sort: 0, closed: false },
+      { id: "nb-1", name: "Work", icon: "", sort: 0, closed: false },
+    ];
+    const tree = buildHybridTree(dupNotebooks, dupDocs);
+    expect(tree.notebookNodes).toHaveLength(1);
+    const grouped = getGroupedNotesForSelection(dupDocs, { kind: "workspace" }, {
+      searchQuery: "",
+      sortBy: "updated-desc",
+      notebooks: dupNotebooks,
+    });
+    expect(grouped.groups).toHaveLength(1);
+  });
 });

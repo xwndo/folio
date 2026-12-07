@@ -47,17 +47,39 @@ async function postKernel<T>(
   return res.data;
 }
 
+function dedupeNotebooks(list: SiyuanNotebook[]): SiyuanNotebook[] {
+  const seen = new Set<string>();
+  const result: SiyuanNotebook[] = [];
+  for (const nb of list) {
+    if (!nb || !nb.id || nb.closed || seen.has(nb.id)) continue;
+    seen.add(nb.id);
+    result.push(nb);
+  }
+  return result;
+}
+
+function dedupeRawRows(rows: RawDocRow[]): RawDocRow[] {
+  const byId = new Map<string, RawDocRow>();
+  for (const row of rows) {
+    if (!row || !row.id || typeof row.path !== "string") continue;
+    if (!byId.has(row.id)) {
+      byId.set(row.id, row);
+    }
+  }
+  return Array.from(byId.values());
+}
+
 export function getWindowNotebooks(): SiyuanNotebook[] {
   const fallbackNotebooks = window.siyuan?.notebooks ?? [];
-  return fallbackNotebooks
-    .filter((nb) => !nb.closed)
-    .map((nb) => ({
+  return dedupeNotebooks(
+    fallbackNotebooks.map((nb) => ({
       id: nb.id,
       name: nb.name,
       icon: nb.icon || "",
       sort: nb.sort ?? 0,
       closed: Boolean(nb.closed),
-    }));
+    }))
+  );
 }
 
 export async function lsNotebooks(): Promise<SiyuanNotebook[]> {
@@ -67,7 +89,7 @@ export async function lsNotebooks(): Promise<SiyuanNotebook[]> {
       {},
       8000
     );
-    const openNotebooks = (data?.notebooks ?? []).filter((nb) => !nb.closed);
+    const openNotebooks = dedupeNotebooks(data?.notebooks ?? []);
     if (openNotebooks.length > 0) {
       return openNotebooks;
     }
@@ -82,23 +104,22 @@ export async function lsNotebooks(): Promise<SiyuanNotebook[]> {
 }
 
 export async function fetchAllDocsViaSql(notebookIds: string[]): Promise<RawDocRow[]> {
-  if (notebookIds.length === 0) return [];
-  const inClause = notebookIds.map((id) => `'${escapeSqlString(id)}'`).join(", ");
+  const uniqueNbIds = Array.from(new Set(notebookIds.filter(Boolean)));
+  if (uniqueNbIds.length === 0) return [];
+  const inClause = uniqueNbIds.map((id) => `'${escapeSqlString(id)}'`).join(", ");
   const stmt = `SELECT id, box, path, hpath, content, tag, created, updated, ial FROM blocks WHERE type = 'd' AND box IN (${inClause}) ORDER BY updated DESC LIMIT 10000`;
   const rows = await postKernel<Array<RawDocRow | null>>("/api/query/sql", { stmt });
-  const filtered = (rows ?? []).filter(
-    (r): r is RawDocRow => Boolean(r && r.id && typeof r.path === "string")
-  );
+  const filtered = dedupeRawRows((rows ?? []).filter((r): r is RawDocRow => Boolean(r)));
 
   // If the combined query came close to the 10000-row ceiling across multiple notebooks,
   // query each notebook independently so newer notebooks do not crowd out older ones.
-  if (filtered.length >= 9500 && notebookIds.length > 1) {
+  if (filtered.length >= 9500 && uniqueNbIds.length > 1) {
     const byId = new Map<string, RawDocRow>();
     for (const row of filtered) {
       byId.set(row.id, row);
     }
     const perNbResults = await Promise.all(
-      notebookIds.map((nbId) =>
+      uniqueNbIds.map((nbId) =>
         postKernel<Array<RawDocRow | null>>("/api/query/sql", {
           stmt: `SELECT id, box, path, hpath, content, tag, created, updated, ial FROM blocks WHERE type = 'd' AND box = '${escapeSqlString(nbId)}' ORDER BY updated DESC LIMIT 10000`,
         }).catch(() => [])
@@ -173,6 +194,7 @@ export async function fetchAllDocsViaFileTree(
   const maxDocs = options.maxDocs ?? 10000;
   const queue: Array<{ notebookId: string; path: string; parentHpath: string }> = [];
   const visited = new Set<string>();
+  const seenDocIds = new Set<string>();
   const rows: RawDocRow[] = [];
   let firstError: unknown = null;
 
@@ -182,6 +204,8 @@ export async function fetchAllDocsViaFileTree(
       visited.add(`${nb.id}:/`);
       for (const file of preseeded) {
         if (rows.length >= maxDocs) break;
+        if (seenDocIds.has(file.id)) continue;
+        seenDocIds.add(file.id);
         const row = buildFileTreeDocRow(nb.id, file, "");
         rows.push(row);
         if ((file.subFileCount ?? 0) > 0 && rows.length < maxDocs) {
@@ -227,6 +251,8 @@ export async function fetchAllDocsViaFileTree(
         );
         for (const file of files) {
           if (rows.length >= maxDocs) break;
+          if (seenDocIds.has(file.id)) continue;
+          seenDocIds.add(file.id);
           const row = buildFileTreeDocRow(next.notebookId, file, next.parentHpath);
           rows.push(row);
           if ((file.subFileCount ?? 0) > 0 && rows.length < maxDocs) {

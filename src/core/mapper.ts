@@ -179,9 +179,14 @@ export function buildDocItems(
     previewFlagsKey?: string;
   }
 ): DocItem[] {
+  const uniqueRows: RawDocRow[] = [];
+  const seenRowIds = new Set<string>();
   const directChildCounts = new Map<string, number>();
 
   for (const row of rows) {
+    if (!row || !row.id || seenRowIds.has(row.id)) continue;
+    seenRowIds.add(row.id);
+    uniqueRows.push(row);
     const { parentDocId } = parseDocPath(row.path);
     if (parentDocId) {
       directChildCounts.set(parentDocId, (directChildCounts.get(parentDocId) ?? 0) + 1);
@@ -190,7 +195,7 @@ export function buildDocItems(
 
   const previewFlags = meta?.previewFlagsKey ?? "11";
 
-  return rows.map((row) => {
+  return uniqueRows.map((row) => {
     const attrs = parseIal(row.ial);
     const parsedPath = parseDocPath(row.path);
     const updated = attrs.updated || row.updated || "";
@@ -241,12 +246,13 @@ export function buildHybridTree(
   const folderNodeById = new Map<string, FolderNode>();
 
   for (const doc of docs) {
+    if (!doc.id || docById.has(doc.id)) continue;
     docById.set(doc.id, doc);
   }
 
   // Group docs by notebookId and parentDocId
   const childrenDocsByParent = new Map<string, DocItem[]>();
-  for (const doc of docs) {
+  for (const doc of docById.values()) {
     const key = doc.parentDocId ? `doc:${doc.parentDocId}` : `nb:${doc.notebookId}`;
     const list = childrenDocsByParent.get(key);
     if (list) {
@@ -371,8 +377,13 @@ export function buildHybridTree(
     return nodes;
   }
 
+  const seenNotebookIds = new Set<string>();
   const sortedNotebooks = [...notebooks]
-    .filter((nb) => !nb.closed && (showHiddenItems || !hiddenNodeIds?.has(`nb:${nb.id}`)))
+    .filter((nb) => {
+      if (!nb || !nb.id || nb.closed || seenNotebookIds.has(nb.id)) return false;
+      seenNotebookIds.add(nb.id);
+      return showHiddenItems || !hiddenNodeIds?.has(`nb:${nb.id}`);
+    })
     .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
 
   const notebookNodes: FolderNode[] = sortedNotebooks.map((nb) => {
@@ -612,9 +623,11 @@ export function getGroupedNotesForSelection(
     rootParentId: string | null
   ): { directNotes: DocItem[]; groups: NoteFolderGroup[]; totalCount: number; latestUpdated: string } {
     const childrenByParent = new Map<string, DocItem[]>();
+    const seenDocIds = new Set<string>();
     let latestUpdated = "";
     for (const doc of docs) {
-      if (doc.notebookId !== notebookId) continue;
+      if (doc.notebookId !== notebookId || !doc.id || seenDocIds.has(doc.id)) continue;
+      seenDocIds.add(doc.id);
       if (doc.updated > latestUpdated) {
         latestUpdated = doc.updated;
       }
@@ -709,8 +722,13 @@ export function getGroupedNotesForSelection(
             closed: false,
           }));
 
+    const seenWorkspaceNbIds = new Set<string>();
     const openNotebooks = [...sourceNotebooks]
-      .filter((nb) => !nb.closed && (showHidden || !hiddenSet?.has(`nb:${nb.id}`)))
+      .filter((nb) => {
+        if (!nb || !nb.id || nb.closed || seenWorkspaceNbIds.has(nb.id)) return false;
+        seenWorkspaceNbIds.add(nb.id);
+        return showHidden || !hiddenSet?.has(`nb:${nb.id}`);
+      })
       .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
 
     const notebookGroups: Array<{ group: NoteFolderGroup; latestUpdated: string }> = [];
