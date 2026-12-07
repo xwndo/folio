@@ -86,11 +86,16 @@ export default class FolioPlugin extends Plugin {
       }
       const htmlEl = rootEl as HTMLElement;
       htmlEl.classList.add("nn-dock-host");
-      const instance = mount(NavigatorApp, {
-        target: htmlEl,
-        props: { store: this.store },
-      });
-      this.mountedInstances.set(rootEl, instance);
+      try {
+        const instance = mount(NavigatorApp, {
+          target: htmlEl,
+          props: { store: this.store },
+        });
+        this.mountedInstances.set(rootEl, instance);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        htmlEl.innerHTML = `<div class="nn-state-box is-error">Folio init error: ${msg.replace(/[<>&]/g, "")}</div>`;
+      }
     };
 
     const unmountApp = (rootEl: Element) => {
@@ -115,6 +120,7 @@ export default class FolioPlugin extends Plugin {
       data: {},
       init(dock) {
         mountApp(dock.element);
+        window.setTimeout(() => pluginStore.ensureLoaded(), 80);
       },
       update() {
         pluginStore.ensureLoaded();

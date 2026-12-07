@@ -127,6 +127,21 @@
   </header>
 
   <div class="nn-nav-scroll">
+    {#if store.error}
+      <div class="nn-nav-status is-error">
+        <span>{store.error}</span>
+        <button type="button" class="nn-nav-status-btn" onclick={() => void store.refresh(false)}>
+          {store.t("refresh")}
+        </button>
+      </div>
+    {:else if store.loading && store.docs.length === 0}
+      <div class="nn-nav-status">
+        <span>{store.t("loading")}</span>
+        <button type="button" class="nn-nav-status-btn" onclick={() => void store.refresh(false)}>
+          {store.t("refresh")}
+        </button>
+      </div>
+    {/if}
     {#if store.config.showCalendar}
       <MiniCalendar {store} />
     {/if}

@@ -97,6 +97,23 @@
     if (!rootEl) return;
     const el = rootEl;
 
+    const ensureMobileHeight = () => {
+      if (!store.isMobile) {
+        if (el.style.minHeight) el.style.minHeight = "";
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      if (rect.height < 120) {
+        const parentH = el.parentElement?.clientHeight ?? 0;
+        const winAvail = Math.max(0, window.innerHeight - rect.top);
+        const safeH = Math.max(320, Math.round(parentH || winAvail || 480));
+        el.style.minHeight = `${safeH}px`;
+      } else if (el.style.minHeight && el.parentElement && el.parentElement.clientHeight >= 120) {
+        el.style.minHeight = "";
+      }
+    };
+
     const updateWidth = (w?: number) => {
       const measured = w !== undefined ? w : el.getBoundingClientRect().width;
       if (measured <= 0) {
@@ -107,6 +124,7 @@
       }
       containerWidth = measured;
       store.isCompactMode = measured < compactThreshold();
+      ensureMobileHeight();
     };
     updateWidth();
 
@@ -221,10 +239,15 @@
   $effect(() => {
     const threshold = compactThreshold();
     if (rootEl) {
-      const rectW = rootEl.getBoundingClientRect().width;
-      if (rectW > 0) {
-        containerWidth = rectW;
-        store.isCompactMode = rectW < threshold;
+      const rect = rootEl.getBoundingClientRect();
+      if (rect.width > 0) {
+        containerWidth = rect.width;
+        store.isCompactMode = rect.width < threshold;
+        if (store.isMobile && rect.height < 120) {
+          const parentH = rootEl.parentElement?.clientHeight ?? 0;
+          const winAvail = Math.max(0, window.innerHeight - rect.top);
+          rootEl.style.minHeight = `${Math.max(320, Math.round(parentH || winAvail || 480))}px`;
+        }
       } else if (store.isMobile) {
         store.isCompactMode = true;
       }

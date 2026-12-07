@@ -94,7 +94,7 @@
   role="option"
   aria-selected={isActive}
   tabindex="0"
-  draggable="true"
+  draggable={!store.isMobile}
   onclick={handleOpen}
   oncontextmenu={handleContextMenu}
   ondragstart={handleDragStart}

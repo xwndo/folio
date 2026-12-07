@@ -13,6 +13,20 @@
   user-select: none;
 }
 
+.b3-list--mobile:has(> .nn-dock-host) {
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+
+.b3-list--mobile > .nn-dock-host {
+  flex: 1 1 0%;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+}
+
 .nn-shell {
   display: flex;
   flex: 1;
@@ -1200,6 +1214,41 @@
   font-weight: 600;
 }
 
+.nn-shell.is-mobile.is-compact {
+  height: 100%;
+  min-height: 100%;
+}
+
+.nn-nav-status {
+  margin: 4px 6px 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--b3-theme-background);
+  border: 1px solid var(--b3-border-color);
+  font-size: 12px;
+  color: var(--b3-theme-on-surface-light);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nn-nav-status.is-error {
+  color: var(--b3-theme-error, #e53935);
+  border-color: var(--b3-theme-error, #e53935);
+}
+
+.nn-nav-status-btn {
+  border: 1px solid var(--b3-border-color);
+  background: transparent;
+  color: var(--b3-theme-on-background);
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 /* Mobile touch ergonomics & responsive settings */
 .nn-shell.is-mobile .nn-pane-header {
   height: 42px;
@@ -1209,6 +1258,11 @@
 .nn-shell.is-mobile .nn-icon-btn {
   width: 32px;
   height: 32px;
+}
+
+.nn-shell.is-mobile .nn-chevron-btn {
+  width: 26px;
+  height: 26px;
 }
 
 .nn-shell.is-mobile .nn-tree-row {
