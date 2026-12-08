@@ -48,6 +48,7 @@ import {
   type FolderNode,
   type ListDensityMode,
   type ListToolbarButtonsConfig,
+  type NavExpandMode,
   type NavRainbowMode,
   type NavSortOrder,
   type NavToolbarButtonsConfig,
@@ -64,6 +65,13 @@ import {
 } from "./types";
 
 const CONFIG_STORAGE = "config.json";
+
+function clampSetting(value: unknown, fallback: number, min: number, max: number): number {
+  if (value === null || value === undefined || value === "") return fallback;
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Number(Math.min(max, Math.max(min, parsed)).toFixed(2));
+}
 
 export class NavigatorStore {
   readonly plugin: Plugin;
@@ -372,6 +380,11 @@ export class NavigatorStore {
         ? raw.collapsedListGroupIds
         : [],
       favoriteIds: Array.isArray(raw.favoriteIds) ? raw.favoriteIds : [],
+      navExpandMode: raw.navExpandMode === "click" ? "click" : "doubleClick",
+      navFontSize: clampSetting(raw.navFontSize, DEFAULT_CONFIG.navFontSize, 11, 16),
+      navLineHeight: clampSetting(raw.navLineHeight, DEFAULT_CONFIG.navLineHeight, 1.1, 1.8),
+      listFontSize: clampSetting(raw.listFontSize, DEFAULT_CONFIG.listFontSize, 11, 16),
+      listLineHeight: clampSetting(raw.listLineHeight, DEFAULT_CONFIG.listLineHeight, 1.1, 1.8),
       navToolbarButtons: {
         ...DEFAULT_CONFIG.navToolbarButtons,
         ...(raw.navToolbarButtons && typeof raw.navToolbarButtons === "object"
@@ -441,6 +454,7 @@ export class NavigatorStore {
     if (this.saveConfigTimer !== null) {
       window.clearTimeout(this.saveConfigTimer);
       this.saveConfigTimer = null;
+      void this.plugin.saveData(CONFIG_STORAGE, this.config);
     }
   }
 
@@ -1098,6 +1112,10 @@ export class NavigatorStore {
 
   setNavRainbowMode(navRainbowMode: NavRainbowMode): void {
     this.updateConfig({ navRainbowMode });
+  }
+
+  setNavExpandMode(navExpandMode: NavExpandMode): void {
+    this.updateConfig({ navExpandMode });
   }
 
   setFeatureImageSize(featureImageSize: FeatureImageSize): void {

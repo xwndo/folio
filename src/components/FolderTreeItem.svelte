@@ -65,13 +65,26 @@
         path: node.path,
       });
     }
+    if (store.config.navExpandMode === "click" && hasChildren) {
+      if (store.isSinglePaneActive) {
+        if (isCollapsed) store.expandNode(node.nodeId);
+      } else {
+        store.toggleCollapse(node.nodeId);
+      }
+    }
   }
 
   function handleDoubleClick() {
-    if (node.kind === "folder" && node.docId) {
+    if (store.config.navExpandMode === "doubleClick") {
+      if (hasChildren) {
+        store.toggleCollapse(node.nodeId);
+      } else if (node.kind === "folder" && node.docId) {
+        store.openDoc(node.docId);
+      }
+      return;
+    }
+    if (node.kind === "folder" && node.docId && !hasChildren) {
       store.openDoc(node.docId);
-    } else if (hasChildren) {
-      store.toggleCollapse(node.nodeId);
     }
   }
 
@@ -134,7 +147,7 @@
     class:is-selected={isSelected}
     class:is-drag-over={isDragOver}
     class:is-hidden-node={isHiddenNode}
-    style="padding-left: {(store.isMobile ? 4 : 8) + depth * store.config.navIndent}px; {rowBarStyle}"
+    style="padding-left: {(store.isMobile ? 2 : 4) + depth * store.config.navIndent}px; {rowBarStyle}"
     role="treeitem"
     aria-selected={isSelected}
     aria-expanded={hasChildren ? !isCollapsed : undefined}
@@ -218,7 +231,7 @@
     <div
       class="nn-tree-children"
       class:has-guides={store.config.showIndentGuides}
-      style="--nn-guide-x: {15 + depth * store.config.navIndent}px"
+      style="--nn-guide-x: {16 + depth * store.config.navIndent}px"
       role="group"
     >
       {#each node.children as child (child.nodeId)}

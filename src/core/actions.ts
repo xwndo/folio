@@ -384,15 +384,11 @@ export function openNavMoreMenu(
 
   menu.addSeparator();
 
-  if (store.activeDocId) {
-    menu.addItem({
-      icon: "iconFocus",
-      label: store.t("revealActiveDoc"),
-      click: () => {
-        if (store.activeDocId) store.revealDoc(store.activeDocId);
-      },
-    });
-  }
+  menu.addItem({
+    icon: "iconFocus",
+    label: store.t("revealActiveDoc"),
+    click: () => store.revealCurrentActiveDoc(),
+  });
 
   menu.addItem({
     icon: "iconRefresh",

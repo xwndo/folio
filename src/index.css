@@ -174,7 +174,7 @@
 
 .nn-pane-title {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--nn-list-font-size, 13px);
   color: var(--b3-theme-on-background);
   white-space: nowrap;
   overflow: hidden;
@@ -243,6 +243,8 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  font-size: var(--nn-nav-font-size, 14px);
+  line-height: var(--nn-nav-line-height, 1.35);
 }
 
 .nn-nav-section {
@@ -250,7 +252,7 @@
 }
 
 .nn-section-label {
-  font-size: 11px;
+  font-size: calc(var(--nn-nav-font-size, 14px) - 2px);
   font-weight: 600;
   color: var(--b3-theme-on-surface-light);
   padding: 4px 8px;
@@ -277,12 +279,16 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  height: var(--nn-nav-item-height, 28px);
+  min-height: max(
+    var(--nn-nav-item-height, 28px),
+    calc(var(--nn-nav-font-size, 14px) * var(--nn-nav-line-height, 1.35) + 6px)
+  );
   padding-right: 8px;
   margin: 1px 4px;
   border-radius: 6px;
   cursor: pointer;
-  color: var(--b3-theme-on-surface);
+  color: var(--b3-theme-on-background);
+  font-weight: 500;
   transition: background-color 0.1s ease;
 }
 
@@ -314,7 +320,7 @@
 .nn-tree-row.is-selected {
   background: var(--b3-theme-primary-lightest);
   color: var(--nn-accent, var(--b3-theme-primary));
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .nn-tree-row.is-drag-over {
@@ -386,13 +392,13 @@
 }
 
 .nn-emoji-icon {
-  font-size: 13px;
+  font-size: var(--nn-nav-font-size, 14px);
   line-height: 1;
 }
 
 .nn-tag-hash {
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--nn-nav-font-size, 14px);
 }
 
 .nn-node-label {
@@ -401,6 +407,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: var(--nn-nav-line-height, 1.35);
 }
 
 .nn-folder-note-btn {
@@ -428,14 +435,14 @@
 }
 
 .nn-count-badge {
-  font-size: 11px;
+  font-size: calc(var(--nn-nav-font-size, 14px) - 2px);
   color: var(--b3-theme-on-surface-light);
   flex-shrink: 0;
   padding-left: 4px;
 }
 
 .nn-empty-hint {
-  font-size: 12px;
+  font-size: calc(var(--nn-nav-font-size, 14px) - 1px);
   color: var(--b3-theme-on-surface-light);
   padding: 6px 12px;
 }
@@ -469,7 +476,7 @@
   border: none;
   background: transparent;
   color: var(--b3-theme-on-background);
-  font-size: 12.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 0.5px);
   outline: none;
 }
 
@@ -511,7 +518,7 @@
 }
 
 .nn-folder-note-badge {
-  font-size: 10.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 2.5px);
   font-weight: 600;
   color: var(--b3-theme-primary);
   background: var(--b3-theme-primary-lightest);
@@ -523,7 +530,7 @@
 .nn-folder-note-title {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 0.5px);
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -531,7 +538,7 @@
 }
 
 .nn-folder-note-arrow {
-  font-size: 12px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 1px);
   color: var(--b3-theme-on-surface-light);
 }
 
@@ -545,6 +552,13 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  font-size: var(--nn-list-font-size, 13px);
+  line-height: var(--nn-list-line-height, 1.4);
+}
+
+.nn-list-scroll .nn-emoji-icon,
+.nn-folder-note-banner .nn-emoji-icon {
+  font-size: var(--nn-list-font-size, 13px);
 }
 
 .nn-note-card {
@@ -603,7 +617,7 @@
 }
 
 .nn-card-emoji {
-  font-size: 13px;
+  font-size: var(--nn-list-font-size, 13px);
   line-height: 1;
   flex-shrink: 0;
 }
@@ -611,7 +625,8 @@
 .nn-card-title {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--nn-list-font-size, 13px);
+  line-height: var(--nn-list-line-height, 1.4);
   font-weight: 600;
   color: var(--b3-theme-on-background);
   white-space: nowrap;
@@ -621,7 +636,7 @@
 
 .nn-note-card.is-compact .nn-card-title {
   font-weight: 500;
-  font-size: 12.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 0.5px);
 }
 
 .nn-card-title.is-multiline {
@@ -630,7 +645,7 @@
   display: -webkit-box;
   -webkit-line-clamp: var(--nn-title-lines, 1);
   -webkit-box-orient: vertical;
-  line-height: 1.35;
+  line-height: var(--nn-list-line-height, 1.4);
 }
 
 .nn-quick-actions {
@@ -681,7 +696,7 @@
 }
 
 .nn-task-pill {
-  font-size: 10.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 2.5px);
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--b3-theme-surface-lighter);
@@ -702,7 +717,7 @@
   border-radius: 10px;
   background: var(--b3-theme-surface-lighter);
   color: var(--b3-theme-on-surface-light);
-  font-size: 11px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 2px);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -713,8 +728,8 @@
 }
 
 .nn-card-preview {
-  font-size: 12px;
-  line-height: 1.42;
+  font-size: calc(var(--nn-list-font-size, 13px) - 1px);
+  line-height: var(--nn-list-line-height, 1.4);
   color: var(--b3-theme-on-surface-light);
   display: -webkit-box;
   -webkit-line-clamp: var(--nn-preview-lines, 2);
@@ -732,7 +747,7 @@
 }
 
 .nn-card-date {
-  font-size: 11px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 2px);
   color: var(--b3-theme-on-surface-light);
   flex-shrink: 0;
 }
@@ -749,7 +764,7 @@
   border: none;
   background: var(--b3-theme-surface-lighter);
   color: var(--b3-theme-on-surface);
-  font-size: 10.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 2.5px);
   padding: 1px 6px;
   border-radius: 4px;
   cursor: pointer;
@@ -765,14 +780,14 @@
 }
 
 .nn-tag-more {
-  font-size: 10.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 2.5px);
   color: var(--b3-theme-on-surface-light);
 }
 
 .nn-state-box {
   padding: 28px 12px;
   text-align: center;
-  font-size: 12.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 0.5px);
   color: var(--b3-theme-on-surface-light);
 }
 
@@ -786,7 +801,7 @@
 
 .nn-state-detail {
   margin-top: 6px;
-  font-size: 11.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 1.5px);
   opacity: 0.85;
 }
 
@@ -841,7 +856,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 5px 8px;
-  font-size: 11.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 1.5px);
   font-weight: 600;
   color: var(--b3-theme-on-surface-light);
   background: var(--b3-theme-background);
@@ -872,7 +887,7 @@
 .nn-group-title {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 0.5px);
   font-weight: 600;
   color: var(--b3-theme-on-background);
   white-space: nowrap;
@@ -881,7 +896,7 @@
 }
 
 .nn-group-count {
-  font-size: 11px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 2px);
   color: var(--b3-theme-on-surface-light);
   flex-shrink: 0;
 }
@@ -934,7 +949,7 @@
 
 .nn-group-empty {
   padding: 6px 10px;
-  font-size: 11.5px;
+  font-size: calc(var(--nn-list-font-size, 13px) - 1.5px);
   color: var(--b3-theme-on-surface-light);
 }
 
@@ -1191,6 +1206,10 @@
   justify-content: space-between;
 }
 
+.nn-nav-toolbar .nn-header-actions {
+  margin-left: auto;
+}
+
 .nn-tree-row.is-hidden-node {
   opacity: 0.55;
 }
@@ -1350,8 +1369,9 @@
 }
 
 .nn-workspace-title {
-  font-size: 12.5px;
+  font-size: calc(var(--nn-nav-font-size, 14px) - 0.5px);
   font-weight: 600;
+  line-height: var(--nn-nav-line-height, 1.35);
 }
 
 .nn-shell.is-mobile.is-compact {
@@ -1404,23 +1424,32 @@
 /* Mobile touch ergonomics & responsive settings */
 .nn-shell.is-mobile .nn-pane-header {
   height: 42px;
-  padding: 0 10px;
+  padding: 0 6px;
+  gap: 4px;
 }
 
 .nn-shell.is-mobile .nn-icon-btn {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
 }
 
 .nn-shell.is-mobile .nn-chevron-btn {
-  width: 34px;
-  height: 34px;
-  margin-left: -4px;
+  width: 24px;
+  height: 32px;
+  margin-left: -2px;
   touch-action: manipulation;
 }
 
+.nn-shell.is-mobile .nn-chevron-spacer {
+  width: 22px;
+}
+
 .nn-shell.is-mobile .nn-tree-row {
-  min-height: max(36px, var(--nn-nav-item-height, 28px));
+  min-height: max(
+    36px,
+    var(--nn-nav-item-height, 28px),
+    calc(var(--nn-nav-font-size, 14px) * var(--nn-nav-line-height, 1.35) + 6px)
+  );
   touch-action: manipulation;
 }
 
@@ -1440,6 +1469,7 @@
 
   .nn-settings-sidebar {
     width: 100%;
+    box-sizing: border-box;
     flex-direction: row;
     align-items: center;
     overflow-x: auto;
@@ -1447,6 +1477,27 @@
     border-bottom: 1px solid var(--b3-border-color);
     padding: 8px;
     gap: 6px;
+  }
+
+  .nn-setting-row {
+    gap: 10px;
+  }
+
+  .nn-setting-row .b3-select {
+    max-width: 160px;
+  }
+
+  .nn-setting-row.is-stack-mobile {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .nn-setting-row.is-stack-mobile .nn-toolbar-btn-editor,
+  .nn-setting-row.is-stack-mobile .nn-swatch-row,
+  .nn-setting-row.is-stack-mobile .nn-tool-btn-row {
+    width: 100%;
+    justify-content: flex-start;
   }
 
   .nn-settings-tab {

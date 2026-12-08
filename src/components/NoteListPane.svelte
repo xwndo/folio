@@ -129,7 +129,7 @@
     if (nextDoc) {
       store.openDoc(nextDoc.id, false);
       const itemEl = listContainerEl?.querySelector(
-        `.nn-note-card[data-doc-id="${nextDoc.id}"]`
+        `.nn-note-card[data-doc-id="${CSS.escape(nextDoc.id)}"]`
       ) as HTMLElement | undefined;
       itemEl?.scrollIntoView({ block: "nearest" });
     }

@@ -20,6 +20,19 @@
 
   function handleSelect() {
     store.selectTarget({ kind: "tag", tag: tagNode.fullPath });
+    if (store.config.navExpandMode === "click" && hasChildren) {
+      if (store.isSinglePaneActive) {
+        if (isCollapsed) store.toggleCollapse(collapseKey);
+      } else {
+        store.toggleCollapse(collapseKey);
+      }
+    }
+  }
+
+  function handleDoubleClick() {
+    if (store.config.navExpandMode === "doubleClick" && hasChildren) {
+      store.toggleCollapse(collapseKey);
+    }
   }
 
   function handleToggle(event: MouseEvent) {
@@ -37,6 +50,7 @@
     aria-selected={isSelected}
     tabindex="0"
     onclick={handleSelect}
+    ondblclick={handleDoubleClick}
     onkeydown={(e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();

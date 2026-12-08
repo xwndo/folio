@@ -58,8 +58,6 @@
           <path fill="currentColor" d={NAV_TOOLBAR_ICON_PATHS.dualPane} />
         </svg>
       </button>
-    {:else}
-      <span aria-hidden="true"></span>
     {/if}
 
     <div class="nn-header-actions">
@@ -264,7 +262,21 @@
           class:is-selected={store.selection.kind === "favorites"}
           role="button"
           tabindex="0"
-          onclick={() => store.selectTarget({ kind: "favorites" })}
+          onclick={() => {
+            store.selectTarget({ kind: "favorites" });
+            if (store.config.navExpandMode === "click" && store.favoriteItems.length > 0) {
+              if (store.isSinglePaneActive) {
+                favoritesCollapsed = false;
+              } else {
+                favoritesCollapsed = !favoritesCollapsed;
+              }
+            }
+          }}
+          ondblclick={() => {
+            if (store.config.navExpandMode === "doubleClick" && store.favoriteItems.length > 0) {
+              favoritesCollapsed = !favoritesCollapsed;
+            }
+          }}
           onkeydown={(e) => e.key === "Enter" && store.selectTarget({ kind: "favorites" })}
         >
           {#if store.favoriteItems.length > 0}
@@ -383,10 +395,24 @@
         tabindex="0"
         class="nn-tree-row nn-workspace-row"
         class:is-selected={store.selection.kind === "workspace"}
-        style="padding-left: {store.isMobile ? 4 : 8}px"
+        style="padding-left: {store.isMobile ? 2 : 4}px"
         aria-pressed={store.selection.kind === "workspace"}
         aria-expanded={!store.workspaceCollapsed}
-        onclick={() => store.selectTarget({ kind: "workspace" })}
+        onclick={() => {
+          store.selectTarget({ kind: "workspace" });
+          if (store.config.navExpandMode === "click") {
+            if (store.isSinglePaneActive) {
+              store.workspaceCollapsed = false;
+            } else {
+              store.toggleWorkspaceCollapsed();
+            }
+          }
+        }}
+        ondblclick={() => {
+          if (store.config.navExpandMode === "doubleClick") {
+            store.toggleWorkspaceCollapsed();
+          }
+        }}
         onkeydown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -439,7 +465,13 @@
       </div>
 
       {#if !store.workspaceCollapsed}
-        <div role="tree" aria-label={store.workspaceName}>
+        <div
+          class="nn-tree-children"
+          class:has-guides={store.config.showIndentGuides}
+          style="--nn-guide-x: 16px"
+          role="tree"
+          aria-label={store.workspaceName}
+        >
           {#if store.treeData.notebookNodes.length === 0}
             <div class="nn-empty-hint">{store.t("noOpenNotebooks")}</div>
           {:else}
@@ -447,7 +479,7 @@
               <FolderTreeItem
                 {store}
                 node={nbNode}
-                depth={0}
+                depth={1}
                 rainbowColor={store.config.navRainbowMode !== "none"
                   ? RAINBOW_PALETTE[idx % RAINBOW_PALETTE.length]
                   : ""}

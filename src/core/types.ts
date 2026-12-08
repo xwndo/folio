@@ -132,6 +132,7 @@ export type NoteGroupingMode = "folder" | "date" | "none";
 export type DualPaneOrientation = "horizontal" | "vertical";
 export type DesktopBackgroundMode = "separate" | "unified";
 export type NavRainbowMode = "none" | "icon" | "bar";
+export type NavExpandMode = "doubleClick" | "click";
 export type FeatureImageSize = 48 | 64 | 80;
 export type TextCountDisplay = "none" | "chars" | "words";
 
@@ -173,6 +174,8 @@ export interface NavigatorConfig {
   noteGrouping: NoteGroupingMode;
   stickyGroupHeaders: boolean;
   listMode: ListDensityMode;
+  listFontSize: number;
+  listLineHeight: number;
   sortBy: SortOrder;
   navSortBy: NavSortOrder;
   showShortcutsSection: boolean;
@@ -183,11 +186,14 @@ export interface NavigatorConfig {
   showCalendar: boolean;
   showSearchBar: boolean;
   navRainbowMode: NavRainbowMode;
+  navExpandMode: NavExpandMode;
   showIndentGuides: boolean;
   showNoteCount: boolean;
   separateNoteCounts: boolean;
   navItemHeight: number;
   navIndent: number;
+  navFontSize: number;
+  navLineHeight: number;
   desktopBackground: DesktopBackgroundMode;
   showQuickActions: boolean;
   showTaskProgress: boolean;
@@ -234,6 +240,8 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   noteGrouping: "folder",
   stickyGroupHeaders: true,
   listMode: "standard",
+  listFontSize: 13,
+  listLineHeight: 1.4,
   sortBy: "updated-desc",
   navSortBy: "custom",
   showShortcutsSection: true,
@@ -244,11 +252,14 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   showCalendar: false,
   showSearchBar: true,
   navRainbowMode: "none",
+  navExpandMode: "doubleClick",
   showIndentGuides: false,
   showNoteCount: true,
   separateNoteCounts: true,
   navItemHeight: 28,
   navIndent: 14,
+  navFontSize: 14,
+  navLineHeight: 1.35,
   desktopBackground: "separate",
   showQuickActions: true,
   showTaskProgress: true,

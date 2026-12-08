@@ -61,6 +61,10 @@
     [
       `--nn-nav-item-height: ${store.config.navItemHeight}px`,
       `--nn-nav-indent: ${store.config.navIndent}px`,
+      `--nn-nav-font-size: ${store.config.navFontSize}px`,
+      `--nn-nav-line-height: ${store.config.navLineHeight}`,
+      `--nn-list-font-size: ${store.config.listFontSize}px`,
+      `--nn-list-line-height: ${store.config.listLineHeight}`,
       `--nn-preview-lines: ${store.effectiveAppearance.previewRows}`,
       `--nn-title-lines: ${store.effectiveAppearance.titleRows}`,
       `--nn-thumb-size: ${store.config.featureImageSize}px`,

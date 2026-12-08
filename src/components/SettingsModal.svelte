@@ -199,7 +199,7 @@
         />
       </div>
     {:else if activeTab === "nav"}
-      <div class="nn-setting-row">
+      <div class="nn-setting-row is-stack-mobile">
         <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingToolbarButtons")}</div>
           <div class="nn-setting-desc">{store.t("settingToolbarButtonsDesc")}</div>
@@ -222,6 +222,22 @@
             </button>
           {/each}
         </div>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingNavExpandMode")}</div>
+          <div class="nn-setting-desc">{store.t("settingNavExpandModeDesc")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={store.config.navExpandMode}
+          onchange={(e) =>
+            store.setNavExpandMode(e.currentTarget.value as "doubleClick" | "click")}
+        >
+          <option value="doubleClick">{store.t("navExpandDoubleClick")}</option>
+          <option value="click">{store.t("navExpandClick")}</option>
+        </select>
       </div>
 
       <div class="nn-setting-row">
@@ -334,6 +350,41 @@
       <div class="nn-setting-row">
         <div class="nn-setting-info">
           <div class="nn-setting-title">
+            {store.t("settingNavFontSize")} ({store.config.navFontSize}px)
+          </div>
+        </div>
+        <input
+          type="range"
+          min="11"
+          max="16"
+          step="0.5"
+          value={store.config.navFontSize}
+          oninput={(e) =>
+            store.updateConfig({ navFontSize: Number(e.currentTarget.value) })}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">
+            {store.t("settingNavLineHeight")} ({store.config.navLineHeight.toFixed(2)})
+          </div>
+          <div class="nn-setting-desc">{store.t("settingLineHeightDesc")}</div>
+        </div>
+        <input
+          type="range"
+          min="1.1"
+          max="1.8"
+          step="0.05"
+          value={store.config.navLineHeight}
+          oninput={(e) =>
+            store.updateConfig({ navLineHeight: Number(e.currentTarget.value) })}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">
             {store.t("settingNavIndent")} ({store.config.navIndent}px)
           </div>
         </div>
@@ -349,7 +400,7 @@
       </div>
 
     {:else if activeTab === "list"}
-      <div class="nn-setting-row">
+      <div class="nn-setting-row is-stack-mobile">
         <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingToolbarButtons")}</div>
           <div class="nn-setting-desc">{store.t("settingToolbarButtonsDesc")}</div>
@@ -387,6 +438,41 @@
           <option value="standard">{store.t("listModeStandard")}</option>
           <option value="compact">{store.t("listModeCompact")}</option>
         </select>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">
+            {store.t("settingListFontSize")} ({store.config.listFontSize}px)
+          </div>
+        </div>
+        <input
+          type="range"
+          min="11"
+          max="16"
+          step="0.5"
+          value={store.config.listFontSize}
+          oninput={(e) =>
+            store.updateConfig({ listFontSize: Number(e.currentTarget.value) })}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">
+            {store.t("settingListLineHeight")} ({store.config.listLineHeight.toFixed(2)})
+          </div>
+          <div class="nn-setting-desc">{store.t("settingLineHeightDesc")}</div>
+        </div>
+        <input
+          type="range"
+          min="1.1"
+          max="1.8"
+          step="0.05"
+          value={store.config.listLineHeight}
+          oninput={(e) =>
+            store.updateConfig({ listLineHeight: Number(e.currentTarget.value) })}
+        />
       </div>
 
       <div class="nn-setting-row">
@@ -609,7 +695,7 @@
         />
       </div>
 
-      <div class="nn-setting-row">
+      <div class="nn-setting-row is-stack-mobile">
         <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingAccentColor")}</div>
         </div>
@@ -662,7 +748,7 @@
         />
       </div>
 
-      <div class="nn-setting-row">
+      <div class="nn-setting-row is-stack-mobile">
         <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingQuickTools")}</div>
           <div class="nn-setting-desc">{store.t("settingQuickToolsDesc")}</div>
@@ -713,7 +799,7 @@
         <span class="nn-about-value">{pluginMeta.author}</span>
       </div>
 
-      <div class="nn-setting-row">
+      <div class="nn-setting-row is-stack-mobile">
         <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("aboutRepo")}</div>
         </div>
