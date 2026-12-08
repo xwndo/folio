@@ -1,5 +1,6 @@
 <script lang="ts">
   import Self from "./FolderTreeItem.svelte";
+  import IconEffect from "./IconEffect.svelte";
   import { openFolderNodeContextMenu } from "../core/actions";
   import type { NavigatorStore } from "../core/store.svelte";
   import type { DragPayload, FolderNode } from "../core/types";
@@ -13,7 +14,11 @@
 
   let { store, node, depth = 0, rainbowColor = "" }: Props = $props();
 
+  const DOC_MIME = "application/x-siyuan-nn-doc";
+  const NOTEBOOK_MIME = "application/x-siyuan-nn-notebook";
+
   let isDragOver = $state(false);
+  let dropPosition = $state<"before" | "after" | "into" | null>(null);
 
   let isSelected = $derived.by(() => {
     const sel = store.selection;
@@ -104,28 +109,105 @@
     openFolderNodeContextMenu(store, node, event);
   }
 
+  function pointerPosition(event: DragEvent): "before" | "after" | "into" {
+    const el = event.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    const ratio = (event.clientY - rect.top) / Math.max(1, rect.height);
+    if (ratio < 0.3) return "before";
+    if (ratio > 0.7) return "after";
+    return "into";
+  }
+
+  function isNotebookDrag(event: DragEvent): boolean {
+    return Boolean(
+      store.draggingNotebookId || event.dataTransfer?.types.includes(NOTEBOOK_MIME)
+    );
+  }
+
+  function isSameLevelDoc(): boolean {
+    const payload = store.draggingPayload;
+    if (!payload || !node.docId) return false;
+    const dragged = store.treeData.docById.get(payload.docId);
+    const target = store.treeData.docById.get(node.docId);
+    return Boolean(
+      dragged &&
+        target &&
+        dragged.notebookId === target.notebookId &&
+        dragged.parentDocId === target.parentDocId
+    );
+  }
+
+  function handleDragStart(event: DragEvent) {
+    if (store.isMobile) return;
+    if (node.kind === "notebook") {
+      store.draggingNotebookId = node.notebookId;
+      event.dataTransfer?.setData(NOTEBOOK_MIME, node.notebookId);
+    } else if (node.docId) {
+      const payload: DragPayload = {
+        kind: "doc",
+        docId: node.docId,
+        notebookId: node.notebookId,
+        path: node.path,
+        title: node.name,
+      };
+      store.draggingPayload = payload;
+      event.dataTransfer?.setData(DOC_MIME, JSON.stringify(payload));
+    }
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+  }
+
+  function handleDragEnd() {
+    store.draggingPayload = null;
+    store.draggingNotebookId = null;
+  }
+
   function handleDragOver(event: DragEvent) {
-    if (!store.draggingPayload && !event.dataTransfer?.types.includes("application/x-siyuan-nn-doc")) {
+    if (!store.draggingPayload && !store.draggingNotebookId &&
+        !event.dataTransfer?.types.includes(DOC_MIME) &&
+        !event.dataTransfer?.types.includes(NOTEBOOK_MIME)) {
       return;
     }
     event.preventDefault();
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = "move";
     }
+    const pos = pointerPosition(event);
+    dropPosition = isNotebookDrag(event)
+      ? pos === "before" || pos === "after" ? pos : "before"
+      : node.kind === "notebook" || !isSameLevelDoc()
+        ? "into"
+        : pos === "into" ? "before" : pos;
     isDragOver = true;
   }
 
   function handleDragLeave() {
     isDragOver = false;
+    dropPosition = null;
   }
 
   function handleDrop(event: DragEvent) {
     event.preventDefault();
     isDragOver = false;
+    const pos = dropPosition ?? "into";
+    dropPosition = null;
+
+    if (node.kind === "notebook" && isNotebookDrag(event)) {
+      const sourceId =
+        store.draggingNotebookId || event.dataTransfer?.getData(NOTEBOOK_MIME);
+      store.draggingNotebookId = null;
+      if (sourceId && sourceId !== node.notebookId) {
+        void store.reorderNotebookToTarget(
+          sourceId,
+          node.notebookId,
+          pos === "after" ? "after" : "before"
+        );
+      }
+      return;
+    }
 
     let payload: DragPayload | null = store.draggingPayload;
     if (!payload) {
-      const raw = event.dataTransfer?.getData("application/x-siyuan-nn-doc");
+      const raw = event.dataTransfer?.getData(DOC_MIME);
       if (raw) {
         try {
           payload = JSON.parse(raw) as DragPayload;
@@ -137,7 +219,11 @@
     store.draggingPayload = null;
     if (!payload) return;
 
-    void store.moveDocumentToTarget(payload, node.notebookId, node.path, node.docId);
+    if (node.kind !== "notebook" && node.docId && pos !== "into" && isSameLevelDoc()) {
+      void store.reorderDocToTarget(payload, node.docId, pos === "after" ? "after" : "before");
+    } else {
+      void store.moveDocumentToTarget(payload, node.notebookId, node.path, node.docId);
+    }
   }
 </script>
 
@@ -146,7 +232,12 @@
     class="nn-tree-row"
     class:is-selected={isSelected}
     class:is-drag-over={isDragOver}
+    class:is-drop-before={dropPosition === "before"}
+    class:is-drop-after={dropPosition === "after"}
     class:is-hidden-node={isHiddenNode}
+    draggable={!store.isMobile}
+    ondragstart={handleDragStart}
+    ondragend={handleDragEnd}
     style="padding-left: {(store.isMobile ? 2 : 4) + depth * store.config.navIndent}px; {rowBarStyle}"
     role="treeitem"
     aria-selected={isSelected}
@@ -187,17 +278,21 @@
     {/if}
 
     <span class="nn-node-icon" style={iconColorStyle} aria-hidden="true">
-      {#if node.icon.type === "emoji"}
-        <span class="nn-emoji-icon">{node.icon.value}</span>
-      {:else if node.kind === "notebook"}
-        <svg viewBox="0 0 16 16" width="14" height="14">
-          <path fill="currentColor" d="M3.5 2A1.5 1.5 0 0 0 2 3.5v9A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 12.5 2h-9ZM5 3.5h7.5v9H5v-9Zm-1.5 0H4v9h-.5a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5Z" />
-        </svg>
-      {:else}
-        <svg viewBox="0 0 16 16" width="14" height="14">
-          <path fill="currentColor" d="M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Z" />
-        </svg>
-      {/if}
+      <IconEffect {store}>
+        {#if node.icon.type === "emoji"}
+          <span class="nn-emoji-icon">{node.icon.value}</span>
+        {:else if node.icon.type === "image"}
+          <img class="nn-emoji-icon nn-doc-icon-img" src={node.icon.value} alt="" />
+        {:else if node.kind === "notebook"}
+          <svg viewBox="0 0 16 16" width="14" height="14">
+            <path fill="currentColor" d="M3.5 2A1.5 1.5 0 0 0 2 3.5v9A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 12.5 2h-9ZM5 3.5h7.5v9H5v-9Zm-1.5 0H4v9h-.5a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5Z" />
+          </svg>
+        {:else}
+          <svg viewBox="0 0 16 16" width="14" height="14">
+            <path fill="currentColor" d="M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Z" />
+          </svg>
+        {/if}
+      </IconEffect>
     </span>
 
     <span class="nn-node-label" title={node.name}>

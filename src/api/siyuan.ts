@@ -446,6 +446,51 @@ export async function moveDocs(
   });
 }
 
+export async function listDocsByPath(
+  notebook: string,
+  path: string
+): Promise<{ files: Array<{ id: string; path: string }> }> {
+  const data = await postKernel<{
+    files: Array<{ id: string; path: string } | null> | null;
+  }>("/api/filetree/listDocsByPath", {
+    notebook,
+    path,
+    showHidden: false,
+    ignoreMaxListHint: true,
+    maxListCount: 10240,
+  });
+  return {
+    files: (data?.files ?? []).filter(
+      (f): f is { id: string; path: string } => Boolean(f && f.id)
+    ),
+  };
+}
+
+export async function reorderDocs(
+  sourceIDs: string[],
+  targetID: string,
+  position: "before" | "after"
+): Promise<void> {
+  await postKernel("/api/filetree/reorderDocs", {
+    sourceIDs,
+    targetID,
+    position,
+    respectSort: false,
+  });
+}
+
+export async function reorderNotebooks(
+  sourceIDs: string[],
+  targetID: string,
+  position: "before" | "after"
+): Promise<void> {
+  await postKernel("/api/notebook/reorderNotebooks", {
+    sourceIDs,
+    targetID,
+    position,
+  });
+}
+
 export async function removeDoc(notebook: string, docPath: string): Promise<void> {
   await postKernel("/api/filetree/removeDoc", {
     notebook,
@@ -460,6 +505,17 @@ export async function setBlockAttrs(
   await postKernel("/api/attr/setBlockAttrs", {
     id,
     attrs,
+  });
+}
+
+/** Same endpoint the native file tree uses when changing a notebook icon. */
+export async function setNotebookIconApi(
+  notebookId: string,
+  icon: string
+): Promise<void> {
+  await postKernel("/api/notebook/setNotebookIcon", {
+    notebook: notebookId,
+    icon,
   });
 }
 

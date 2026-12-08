@@ -4,7 +4,7 @@
 
 # Folio (书页) — 3-Pane Folder & Note Navigator for SiYuan Note
 
-[![Release](https://img.shields.io/badge/version-v0.4.7-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
+[![Release](https://img.shields.io/badge/version-v0.4.8-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
 [![License](https://img.shields.io/badge/license-MIT-059669?style=flat-square)](./LICENSE)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.0.0-6366f1?style=flat-square)](https://b3log.org/siyuan/)
 
@@ -37,8 +37,9 @@ While inspired by Notebook Navigator, Folio is built natively for SiYuan Note's 
 - **Navigation Pane (Left Column)**:
   - **Dynamic Workspace Root**: Automatically extracts and displays your active SiYuan workspace folder name alongside total workspace document count.
   - **Shortcuts & Active Reveal**: Built-in `All Notes`, `Pinned`, and `Recent` shortcuts, plus a permanent toolbar **Reveal Active Document** button (`⇧⌘R`) to locate and expand the currently open note immediately.
-  - **Mini Calendar Filter**: Toggleable monthly calendar highlighting dates with created/updated notes for single-click date filtering.
+  - **Mini Calendar Filter**: Toggleable calendar with a compact week view (single row of dates) and a full month view; highlights dates with created/updated notes for single-click date filtering. The calendar is pinned outside the scrolling tree, at either the top or bottom of the navigation pane.
   - **Rainbow Colors & Indent Guides**: Optional rainbow coloring (icon or left bar) across top-level notebooks, indent guide lines, `direct · total` split counts, hidden folders toggle, and natural/updated/count sorting.
+  - **Native Document Icons**: Right-click any doc, folder or notebook and pick **Change Document Icon** / **Change Notebook Icon** to open SiYuan's own icon picker (emoji, uploaded custom icons, network URLs, dynamic icons, random and remove). It writes the same `icon` attribute as the built-in file tree, updates Folio instantly, and renders custom/network/dynamic image icons too.
   - **Hierarchical Tags**: Nested `#parent/child` tag browser and `Untagged` shortcut.
 - **Note List Pane (Middle Column)**:
   - **Multi-Level Subfolder Grouping**: Entering a notebook or parent folder groups direct notes into a matching collapsible header at the top followed by nested subfolder groups with sticky headers; switch anytime to Date grouping or Flat list.
@@ -59,9 +60,20 @@ While inspired by Notebook Navigator, Folio is built natively for SiYuan Note's 
 | Settings Tab | Configurable Options |
 | :--- | :--- |
 | **General & Layout** | Horizontal/Vertical split orientation, single-pane narrow breakpoint, delete confirmation prompt |
+| **Module Visibility** | Independently toggle shortcuts section and its All / Pinned / Recent / Favorites items, notebook section, and tag tree section |
+| **Drag & Reorder** | Drag notebooks to reorder, drag tree docs to reorder among siblings or move into folders; drag list cards to reorder or move across folders |
 | **Navigation Appearance** | Shortcuts/Tags/Untagged toggles, rainbow color mode, indent guides, separate direct/total counts, item height (`24–36px`), font size (`11–16px`) & line spacing (`1.1–1.8x`) adjustment, background merge style |
 | **List & Grouping** | Standard/Compact density, font size (`11–16px`) & line spacing (`1.1–1.8x`) adjustment, folder/note hierarchy indent (`0–32px`) with guide toggle, note grouping (`folder` / `date` / `none`), sticky headers, folder note banner, exclude notebook root placeholder doc, hover quick actions, task progress |
 | **Cards & Appearance** | Title & preview row limits (1–3), preview heading/code skip, feature image toggle & size (`48 / 64 / 80px`), character/word stats, UI scale (`85%–115%`), custom accent color, reset defaults |
+| **Icons (Appearance tab)** | Display-only icon effect (`SiYuan Original` / `Uniform Folder`), 5 folder styles with live preview, show/hide document icons in the list pane; original SiYuan icon data is never modified |
+| **Calendar & Tools** | Week or full-month view, top/bottom dock position, today-only highlight, optional ISO week numbers & quarter badges, toolbar button visibility |
+
+---
+
+## Release Notes
+
+- **v0.4.8** — Module visibility toggles, drag-to-reorder / move, calendar week + month views with today-only highlight & week/quarter numbers, SiYuan's native icon picker, grouped icon effects with 5 folder styles & a document icon switch, instant document moves, and UI polish.
+- Full changelog: [v0.4.8 Release](https://github.com/xwndo/folio/releases/tag/v0.4.8) · [RELEASE_NOTES.md](./RELEASE_NOTES.md) · [All releases](https://github.com/xwndo/folio/releases)
 
 ---
 

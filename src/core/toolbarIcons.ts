@@ -1,4 +1,5 @@
 import type {
+  FolderIconStyleDefinition,
   ListToolbarButtonsConfig,
   NavToolbarButtonsConfig,
 } from "./types";
@@ -6,9 +7,70 @@ import type {
 export const FOLIO_ICON_PATH =
   "M12 6.8V19.6M12 6.8C9.8 5.2 7 4.4 4.2 4.3C3.5 4.3 3 4.8 3 5.5V16.2C3 16.9 3.5 17.5 4.2 17.5C7 17.6 9.8 18.3 12 19.6C14.2 18.3 17 17.6 19.8 17.5C20.5 17.5 21 16.9 21 16.2V5.5C21 4.8 20.5 4.3 19.8 4.3C17 4.4 14.2 5.2 12 6.8ZM6.2 9H8.8M6.2 12.2H8.8";
 
+/** GitHub Octocat mark (16x16), used by the About page repository link. */
+export const GITHUB_ICON_PATH =
+  "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.42 7.42 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
+
+/* 16x16 folder glyphs for the display-only "uniform folder" icon effect.
+   Adding another variant only needs a path plus one entry in the registry. */
+const FOLDER_OUTLINE_PATH =
+  "M1.75 4.3c0-.97.78-1.75 1.75-1.75h2.62c.46 0 .9.18 1.23.5l1.1 1.08h5.05c.97 0 1.75.78 1.75 1.75v6.42c0 .97-.78 1.75-1.75 1.75H3.5c-.97 0-1.75-.78-1.75-1.75V4.3Z";
+
+const FOLDER_SOLID_PATH =
+  "M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Z";
+
+const FOLDER_ROUNDED_PATH =
+  "M3.5 2.5h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z M2.4 6.2h11.2";
+
+const FOLDER_STACKED_PATH =
+  "M2.4 2.9h2.3l1.4 1.4h4.4a1 1 0 0 1 1 1v1.2 M1.75 6.5h12.5v5.75a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1V6.5Z";
+
+/** Outline "paper" glyph for list-pane documents in the uniform icon effect.
+    Display-only: never written back to any SiYuan document attribute. */
+export const UNIFORM_DOC_ICON_PATH =
+  "M3.6 1.9h5.2l3.6 3.6v8.1a.8.8 0 0 1-.8.8H3.6a.8.8 0 0 1-.8-.8V2.7a.8.8 0 0 1 .8-.8Z M8.8 1.9v3.6h3.6 M5.1 8.3h5.8 M5.1 10.6h5.8 M5.1 12.9h3.9";
+
+export const UNIFORM_FOLDER_ICON_STYLES: readonly FolderIconStyleDefinition[] = [
+  {
+    value: "outline",
+    labelKey: "folderIconStyleOutline",
+    path: FOLDER_OUTLINE_PATH,
+    mode: "stroke",
+    strokeWidth: 1.3,
+  },
+  {
+    value: "bold",
+    labelKey: "folderIconStyleBold",
+    path: FOLDER_OUTLINE_PATH,
+    mode: "stroke",
+    strokeWidth: 2,
+  },
+  {
+    value: "solid",
+    labelKey: "folderIconStyleSolid",
+    path: FOLDER_SOLID_PATH,
+    mode: "fill",
+  },
+  {
+    value: "rounded",
+    labelKey: "folderIconStyleRounded",
+    path: FOLDER_ROUNDED_PATH,
+    mode: "stroke",
+    strokeWidth: 1.5,
+  },
+  {
+    value: "stacked",
+    labelKey: "folderIconStyleStacked",
+    path: FOLDER_STACKED_PATH,
+    mode: "stroke",
+    strokeWidth: 1.25,
+  },
+];
+
 export const NAV_TOOLBAR_ICON_PATHS: Record<keyof NavToolbarButtonsConfig, string> = {
   dualPane:
     "M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5v-9Zm1.5 0v9h3v-9h-3Zm4.5 0v9h4.5v-9H8Z",
+  // Focus / crosshair glyph matching SiYuan's native "reveal document" icon.
   reveal:
     "M8 1a.75.75 0 0 1 .75.75v1.04a5.26 5.26 0 0 1 4.46 4.46h1.04a.75.75 0 0 1 0 1.5h-1.04a5.26 5.26 0 0 1-4.46 4.46v1.04a.75.75 0 0 1-1.5 0v-1.04a5.26 5.26 0 0 1-4.46-4.46H1.75a.75.75 0 0 1 0-1.5h1.04A5.26 5.26 0 0 1 7.25 2.79V1.75A.75.75 0 0 1 8 1Zm0 3.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Zm0 2.25a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z",
   expandCollapse:

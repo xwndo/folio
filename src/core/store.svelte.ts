@@ -8,13 +8,17 @@ import {
   getBlockAttrs,
   getWindowNotebooks,
   importSYNotebook,
+  listDocsByPath,
   listNotebookRootFileEntries,
   lsNotebooks,
   moveDocs,
   rebuildDataIndex,
   removeDoc,
   renameDoc,
+  reorderDocs,
+  reorderNotebooks,
   setBlockAttrs,
+  setNotebookIconApi,
 } from "../api/siyuan";
 import {
   applyPendingAttrOverrides,
@@ -33,11 +37,13 @@ import {
   mergeSqlAndTreeRows,
   parseIal,
   resolveFolderAppearance,
+  setCustomDocOrder,
   updateIalAttr,
   type PendingAttrOverride,
 } from "./mapper";
 import {
   DEFAULT_CONFIG,
+  ICON_EFFECT_OPTIONS,
   type DateNoteGroup,
   type DesktopBackgroundMode,
   type DocItem,
@@ -45,7 +51,9 @@ import {
   type DualPaneOrientation,
   type FeatureImageSize,
   type FolderAppearanceOverride,
+  type FolderIconStyle,
   type FolderNode,
+  type IconEffect,
   type ListDensityMode,
   type ListToolbarButtonsConfig,
   type NavExpandMode,
@@ -63,8 +71,16 @@ import {
   type TextCountDisplay,
   type TextStats,
 } from "./types";
+import { UNIFORM_FOLDER_ICON_STYLES } from "./toolbarIcons";
 
 const CONFIG_STORAGE = "config.json";
+
+interface PendingMove {
+  ids: Set<string>;
+  originalRows: RawDocRow[];
+  newRows: RawDocRow[] | null;
+  expiresAt: number;
+}
 
 function clampSetting(value: unknown, fallback: number, min: number, max: number): number {
   if (value === null || value === undefined || value === "") return fallback;
@@ -94,6 +110,7 @@ export class NavigatorStore {
   config = $state<NavigatorConfig>({ ...DEFAULT_CONFIG });
 
   draggingPayload = $state<DragPayload | null>(null);
+  draggingNotebookId = $state<string | null>(null);
   isCompactMode = $state<boolean>(false);
   mobileView = $state<"nav" | "list">("nav");
   workspaceCollapsed = $state<boolean>(false);
@@ -106,6 +123,7 @@ export class NavigatorStore {
   private taskPendingKeys = new Set<string>();
   private textStatsPendingKeys = new Set<string>();
   private deletedTombstones = new Map<string, number>();
+  private pendingMoves = new Map<string, PendingMove>();
   private pendingAttrOverrides = new Map<string, PendingAttrOverride>();
   private pendingAttrInFlight = new Set<string>();
   private revealSeq = 0;
@@ -381,6 +399,54 @@ export class NavigatorStore {
         : [],
       favoriteIds: Array.isArray(raw.favoriteIds) ? raw.favoriteIds : [],
       navExpandMode: raw.navExpandMode === "click" ? "click" : "doubleClick",
+      calendarPosition:
+        raw.calendarPosition === "bottom" ? "bottom" : DEFAULT_CONFIG.calendarPosition,
+      calendarViewMode:
+        raw.calendarViewMode === "month" ? "month" : DEFAULT_CONFIG.calendarViewMode,
+      calendarShowWeekNumber:
+        typeof raw.calendarShowWeekNumber === "boolean"
+          ? raw.calendarShowWeekNumber
+          : DEFAULT_CONFIG.calendarShowWeekNumber,
+      calendarShowQuarterNumber:
+        typeof raw.calendarShowQuarterNumber === "boolean"
+          ? raw.calendarShowQuarterNumber
+          : DEFAULT_CONFIG.calendarShowQuarterNumber,
+      iconEffect: ICON_EFFECT_OPTIONS.some((option) => option.value === raw.iconEffect)
+        ? (raw.iconEffect as IconEffect)
+        : DEFAULT_CONFIG.iconEffect,
+      uniformFolderIconStyle: UNIFORM_FOLDER_ICON_STYLES.some(
+        (style) => style.value === raw.uniformFolderIconStyle
+      )
+        ? (raw.uniformFolderIconStyle as FolderIconStyle)
+        : DEFAULT_CONFIG.uniformFolderIconStyle,
+      showDocIcons:
+        typeof raw.showDocIcons === "boolean"
+          ? raw.showDocIcons
+          : DEFAULT_CONFIG.showDocIcons,
+      docOrder:
+        raw.docOrder && typeof raw.docOrder === "object" && !Array.isArray(raw.docOrder)
+          ? raw.docOrder
+          : DEFAULT_CONFIG.docOrder,
+      showShortcutAll:
+        typeof raw.showShortcutAll === "boolean"
+          ? raw.showShortcutAll
+          : DEFAULT_CONFIG.showShortcutAll,
+      showShortcutPinned:
+        typeof raw.showShortcutPinned === "boolean"
+          ? raw.showShortcutPinned
+          : DEFAULT_CONFIG.showShortcutPinned,
+      showShortcutRecent:
+        typeof raw.showShortcutRecent === "boolean"
+          ? raw.showShortcutRecent
+          : DEFAULT_CONFIG.showShortcutRecent,
+      showShortcutFavorites:
+        typeof raw.showShortcutFavorites === "boolean"
+          ? raw.showShortcutFavorites
+          : DEFAULT_CONFIG.showShortcutFavorites,
+      showNotebookSection:
+        typeof raw.showNotebookSection === "boolean"
+          ? raw.showNotebookSection
+          : DEFAULT_CONFIG.showNotebookSection,
       navFontSize: clampSetting(raw.navFontSize, DEFAULT_CONFIG.navFontSize, 11, 16),
       navLineHeight: clampSetting(raw.navLineHeight, DEFAULT_CONFIG.navLineHeight, 1.1, 1.8),
       listFontSize: clampSetting(raw.listFontSize, DEFAULT_CONFIG.listFontSize, 11, 16),
@@ -407,6 +473,7 @@ export class NavigatorStore {
       merged.noteGrouping = "none";
     }
     this.config = merged;
+    setCustomDocOrder(this.config.docOrder);
   }
 
   async init(): Promise<void> {
@@ -485,6 +552,97 @@ export class NavigatorStore {
       }
     }
     return active;
+  }
+
+  private getActivePendingMoves(): Array<[string, PendingMove]> {
+    const now = Date.now();
+    const active: Array<[string, PendingMove]> = [];
+    for (const [key, pending] of this.pendingMoves.entries()) {
+      if (pending.expiresAt <= now) {
+        this.pendingMoves.delete(key);
+      } else {
+        active.push([key, pending]);
+      }
+    }
+    return active;
+  }
+
+  private applyPendingMoves(rows: RawDocRow[]): RawDocRow[] {
+    const active = this.getActivePendingMoves();
+    if (active.length === 0) return rows;
+
+    const hiddenIds = new Set<string>();
+    for (const [, pending] of active) {
+      for (const id of pending.ids) hiddenIds.add(id);
+    }
+    const next = rows.filter((row) => !hiddenIds.has(row.id));
+
+    for (const [key, pending] of active) {
+      if (!pending.newRows) continue;
+      let reconciled = pending.newRows.length === 0;
+      for (const optimistic of pending.newRows) {
+        const sqlRow = rows.find((row) => row.id === optimistic.id);
+        if (sqlRow && sqlRow.box === optimistic.box && sqlRow.path === optimistic.path) continue;
+        reconciled = false;
+        if (!next.some((row) => row.id === optimistic.id)) next.push({ ...optimistic });
+      }
+      if (reconciled) this.pendingMoves.delete(key);
+    }
+    return next;
+  }
+
+  /** Hide the dragged doc and its descendants immediately, before the kernel call resolves. */
+  beginLocalMove(docId: string): void {
+    const root = this.rawRows.find((row) => row.id === docId);
+    if (!root) return;
+    const oldDir = root.path.replace(/\.sy$/i, "");
+    const ids = new Set<string>();
+    const originalRows: RawDocRow[] = [];
+    for (const row of this.rawRows) {
+      if (row.id === docId || row.path.startsWith(`${oldDir}/`)) {
+        ids.add(row.id);
+        originalRows.push(row);
+      }
+    }
+    this.pendingMoves.set(docId, {
+      ids,
+      originalRows,
+      newRows: null,
+      expiresAt: Date.now() + 8000,
+    });
+    this.rawRows = this.rawRows.filter((row) => !ids.has(row.id));
+    this.validateSelection(this.notebooks, this.rawRows);
+  }
+
+  /** Put the moved doc back at its real destination using the file-tree API (no SQLite lag). */
+  finishLocalMove(
+    docId: string,
+    notebookId: string,
+    targetPath: string,
+    parentHpath: string,
+    files: Array<{ id: string; path: string }>
+  ): void {
+    const pending = this.pendingMoves.get(docId);
+    if (!pending) return;
+    const pathById = new Map(files.map((file) => [file.id, file.path]));
+    const parent = parentHpath.replace(/\/+$/, "");
+    const newRows = pending.originalRows.map((row) => {
+      const fileName = row.path.split("/").pop() ?? `${row.id}.sy`;
+      const newPath = pathById.get(row.id) ?? `${targetPath.replace(/\/$/, "")}/${fileName}`;
+      const title = row.hpath.split("/").filter(Boolean).pop() || row.content || row.id;
+      return { ...row, box: notebookId, path: newPath, hpath: `${parent}/${title}` };
+    });
+    pending.newRows = newRows;
+    this.rawRows = [...this.rawRows, ...newRows];
+    this.validateSelection(this.notebooks, this.rawRows);
+  }
+
+  rollbackLocalMove(docId: string): void {
+    const pending = this.pendingMoves.get(docId);
+    this.pendingMoves.delete(docId);
+    if (!pending) return;
+    this.rawRows = [...this.rawRows, ...pending.originalRows];
+    this.validateSelection(this.notebooks, this.rawRows);
   }
 
   handleExternalRemoveDocs(ids: string[]): void {
@@ -635,7 +793,9 @@ export class NavigatorStore {
         }
       }
 
-      const rows = filterOutDeletedRows(rawFetched, this.getActiveDeletedIds());
+      const rows = this.applyPendingMoves(
+        filterOutDeletedRows(rawFetched, this.getActiveDeletedIds())
+      );
       const reconciledDocIds = new Set(sqlRows.map((r) => r.id));
       const nextRows = applyPendingAttrOverrides(rows, this.pendingAttrOverrides, {
         canReconcileSql: !sqlError,
@@ -1255,6 +1415,11 @@ export class NavigatorStore {
       | "showNoteCount"
       | "separateNoteCounts"
       | "showShortcutsSection"
+      | "showShortcutAll"
+      | "showShortcutPinned"
+      | "showShortcutRecent"
+      | "showShortcutFavorites"
+      | "showNotebookSection"
       | "showTagsSection"
       | "showUntagged"
       | "confirmBeforeDelete"
@@ -1274,6 +1439,7 @@ export class NavigatorStore {
 
   updateConfig(patch: Partial<NavigatorConfig>): void {
     this.config = { ...this.config, ...patch };
+    if (patch.docOrder !== undefined) setCustomDocOrder(this.config.docOrder);
     if (this.saveConfigTimer !== null) {
       window.clearTimeout(this.saveConfigTimer);
     }
@@ -1509,6 +1675,108 @@ export class NavigatorStore {
     await this.setCustomDocAttr(doc.id, "custom-nn-color", hexColor);
   }
 
+  /** Write the native `icon` attribute and update the UI optimistically. */
+  async setDocIcon(docId: string, icon: string): Promise<void> {
+    await this.setCustomDocAttr(docId, "icon", icon);
+  }
+
+  /** Notebook icons come from lsNotebooks rather than document IAL. */
+  async setNotebookIcon(notebookId: string, icon: string): Promise<void> {
+    try {
+      await setNotebookIconApi(notebookId, icon);
+      this.notebooks = this.notebooks.map((nb) =>
+        nb.id === notebookId ? { ...nb, icon } : nb
+      );
+      this.scheduleRefresh(800);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(msg, 4000, "error");
+    }
+  }
+
+  private async captureDocOrder(
+    notebookId: string,
+    parentPath: string
+  ): Promise<Array<{ id: string; path: string }>> {
+    try {
+      const data = await listDocsByPath(notebookId, parentPath);
+      const order: Record<string, number> = { ...this.config.docOrder };
+      data.files.forEach((file, index) => {
+        order[file.id] = index;
+      });
+      this.updateConfig({ docOrder: order });
+      return data.files;
+    } catch {
+      // Order capture is best-effort; the kernel order is already persisted
+      return [];
+    }
+  }
+
+  async reorderDocToTarget(
+    payload: DragPayload,
+    targetDocId: string,
+    position: "before" | "after"
+  ): Promise<void> {
+    if (payload.docId === targetDocId) return;
+    const draggedDoc = this.treeData.docById.get(payload.docId);
+    const targetDoc = this.treeData.docById.get(targetDocId);
+    if (!targetDoc) return;
+    if (draggedDoc && targetDoc.ancestorIds.includes(draggedDoc.id)) return;
+
+    const sameParent =
+      draggedDoc &&
+      draggedDoc.notebookId === targetDoc.notebookId &&
+      draggedDoc.parentDocId === targetDoc.parentDocId;
+    const targetParent = targetDoc.parentDocId
+      ? this.treeData.docById.get(targetDoc.parentDocId)
+      : undefined;
+    const targetFolderPath = targetParent ? targetParent.path : "/";
+    const needsRelocate = !sameParent;
+    if (needsRelocate) this.beginLocalMove(payload.docId);
+
+    try {
+      if (sameParent) {
+        await reorderDocs([payload.docId], targetDocId, position);
+      } else {
+        await moveDocs([payload.path], targetDoc.notebookId, targetFolderPath);
+        await reorderDocs([payload.docId], targetDocId, position);
+      }
+      const files = await this.captureDocOrder(targetDoc.notebookId, targetFolderPath);
+      if (needsRelocate) {
+        this.finishLocalMove(
+          payload.docId,
+          targetDoc.notebookId,
+          targetFolderPath,
+          targetParent?.hpath ?? "",
+          files
+        );
+      }
+      if (this.config.sortBy !== "custom") this.setSortBy("custom");
+      showMessage(this.t("moveSuccess", { title: payload.title }), 2500, "info");
+      this.scheduleRefresh(800);
+    } catch (err) {
+      if (needsRelocate) this.rollbackLocalMove(payload.docId);
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(this.t("moveFailed", { msg }), 5000, "error");
+    }
+  }
+
+  async reorderNotebookToTarget(
+    sourceNotebookId: string,
+    targetNotebookId: string,
+    position: "before" | "after"
+  ): Promise<void> {
+    if (sourceNotebookId === targetNotebookId) return;
+    try {
+      await reorderNotebooks([sourceNotebookId], targetNotebookId, position);
+      await this.refresh(true);
+      this.scheduleRefresh(800);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(this.t("moveFailed", { msg }), 5000, "error");
+    }
+  }
+
   async moveDocumentToTarget(
     payload: DragPayload,
     targetNotebookId: string,
@@ -1533,16 +1801,22 @@ export class NavigatorStore {
       if (alreadyDirectChild) return;
     }
 
+    this.beginLocalMove(payload.docId);
     try {
       await moveDocs([payload.path], targetNotebookId, targetPath);
       this.expandNode(`nb:${targetNotebookId}`);
       if (targetDocId) {
         this.expandNode(targetDocId);
       }
+      const parentHpath = targetDocId
+        ? this.docs.find((doc) => doc.id === targetDocId)?.hpath ?? ""
+        : "";
+      const files = await this.captureDocOrder(targetNotebookId, targetPath);
+      this.finishLocalMove(payload.docId, targetNotebookId, targetPath, parentHpath, files);
       showMessage(this.t("moveSuccess", { title: payload.title }), 2500, "info");
-      await this.refresh(true);
       this.scheduleRefresh(800);
     } catch (err) {
+      this.rollbackLocalMove(payload.docId);
       const msg = err instanceof Error ? err.message : String(err);
       showMessage(this.t("moveFailed", { msg }), 5000, "error");
     }

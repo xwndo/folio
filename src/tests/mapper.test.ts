@@ -58,8 +58,19 @@ describe("formatSiyuanIcon", () => {
     expect(formatSiyuanIcon("1f468-200d-1f4bb")).toEqual({ type: "emoji", value: "👨‍💻" });
   });
 
-  it("handles image paths and empty icons", () => {
-    expect(formatSiyuanIcon("custom/logo.png")).toEqual({ type: "image", value: "custom/logo.png" });
+  it("resolves custom, network and dynamic icons to renderable URLs", () => {
+    expect(formatSiyuanIcon("custom/logo.png")).toEqual({
+      type: "image",
+      value: "/emojis/custom/logo.png",
+    });
+    expect(formatSiyuanIcon("https://example.com/icon.png")).toEqual({
+      type: "image",
+      value: "https://example.com/icon.png",
+    });
+    expect(formatSiyuanIcon("api/icon/getDynamicIcon?type=1&amp;content=Folio")).toEqual({
+      type: "image",
+      value: "/api/icon/getDynamicIcon?type=1&content=Folio",
+    });
     expect(formatSiyuanIcon("")).toEqual({ type: "none", value: "" });
   });
 });

@@ -1,16 +1,21 @@
 <script lang="ts">
   import { confirm, showMessage } from "siyuan";
   import pluginMeta from "../../plugin.json";
+  import FolderIconGlyph from "./FolderIconGlyph.svelte";
   import { promptRebuildIndex } from "../core/actions";
   import { FOLDER_COLOR_SWATCHES } from "../core/mapper";
   import {
+    GITHUB_ICON_PATH,
     LIST_TOOLBAR_ICON_PATHS,
     NAV_TOOLBAR_ICON_PATHS,
+    UNIFORM_FOLDER_ICON_STYLES,
   } from "../core/toolbarIcons";
   import type { NavigatorStore } from "../core/store.svelte";
-  import type {
-    ListToolbarButtonsConfig,
-    NavToolbarButtonsConfig,
+  import {
+    ICON_EFFECT_OPTIONS,
+    type IconEffect,
+    type ListToolbarButtonsConfig,
+    type NavToolbarButtonsConfig,
   } from "../core/types";
 
   interface Props {
@@ -27,6 +32,11 @@
     | "calendarTools"
     | "about";
   let activeTab = $state<TabId>("general");
+
+  let iconEffectDescKey = $derived(
+    ICON_EFFECT_OPTIONS.find((option) => option.value === store.config.iconEffect)
+      ?.descKey ?? "settingIconEffectDesc"
+  );
 
   const NAV_TOOLBAR_OPTIONS: Array<{
     key: keyof NavToolbarButtonsConfig;
@@ -254,6 +264,42 @@
 
       <div class="nn-setting-row">
         <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingShowShortcutAll")}</div>
+        </div>
+        <input type="checkbox" class="b3-switch" checked={store.config.showShortcutAll}
+          onchange={() => store.toggleViewOption("showShortcutAll")} />
+      </div>
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingShowShortcutPinned")}</div>
+        </div>
+        <input type="checkbox" class="b3-switch" checked={store.config.showShortcutPinned}
+          onchange={() => store.toggleViewOption("showShortcutPinned")} />
+      </div>
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingShowShortcutRecent")}</div>
+        </div>
+        <input type="checkbox" class="b3-switch" checked={store.config.showShortcutRecent}
+          onchange={() => store.toggleViewOption("showShortcutRecent")} />
+      </div>
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingShowShortcutFavorites")}</div>
+        </div>
+        <input type="checkbox" class="b3-switch" checked={store.config.showShortcutFavorites}
+          onchange={() => store.toggleViewOption("showShortcutFavorites")} />
+      </div>
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingShowNotebookSection")}</div>
+        </div>
+        <input type="checkbox" class="b3-switch" checked={store.config.showNotebookSection}
+          onchange={() => store.toggleViewOption("showNotebookSection")} />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingShowTagsSection")}</div>
         </div>
         <input
@@ -423,6 +469,19 @@
             </button>
           {/each}
         </div>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("toggleSearch")}</div>
+          <div class="nn-setting-desc">{store.t("settingShowSearchBarDesc")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showSearchBar}
+          onchange={() => store.toggleSearchBar()}
+        />
       </div>
 
       <div class="nn-setting-row">
@@ -694,61 +753,125 @@
       </div>
 
     {:else if activeTab === "appearance"}
-      <div class="nn-setting-row">
-        <div class="nn-setting-info">
-          <div class="nn-setting-title">{store.t("settingDesktopBg")}</div>
-        </div>
-        <select
-          class="b3-select"
-          value={store.config.desktopBackground}
-          onchange={(e) =>
-            store.setDesktopBackground(e.currentTarget.value as "separate" | "unified")}
-        >
-          <option value="separate">{store.t("bgSeparate")}</option>
-          <option value="unified">{store.t("bgUnified")}</option>
-        </select>
-      </div>
+      <div class="nn-setting-group">
+        <div class="nn-setting-group-title">{store.t("settingsGroupIcons")}</div>
+        <div class="nn-setting-group-card">
+          <div class="nn-setting-row">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingIconEffect")}</div>
+              <div class="nn-setting-desc">{store.t(iconEffectDescKey)}</div>
+            </div>
+            <select
+              class="b3-select"
+              value={store.config.iconEffect}
+              onchange={(e) =>
+                store.updateConfig({ iconEffect: e.currentTarget.value as IconEffect })}
+            >
+              {#each ICON_EFFECT_OPTIONS as option (option.value)}
+                <option value={option.value}>{store.t(option.labelKey)}</option>
+              {/each}
+            </select>
+          </div>
 
-      <div class="nn-setting-row">
-        <div class="nn-setting-info">
-          <div class="nn-setting-title">
-            {store.t("settingUiScale")} ({store.config.uiScale}%)
+          <div class="nn-setting-row is-stack-mobile">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingFolderIconStyle")}</div>
+              <div class="nn-setting-desc">{store.t("settingFolderIconStyleDesc")}</div>
+            </div>
+            <div class="nn-icon-style-row">
+              {#each UNIFORM_FOLDER_ICON_STYLES as option (option.value)}
+                <button
+                  type="button"
+                  class="nn-icon-style-btn"
+                  class:is-selected={store.config.uniformFolderIconStyle === option.value}
+                  title={store.t(option.labelKey)}
+                  aria-label={store.t(option.labelKey)}
+                  aria-pressed={store.config.uniformFolderIconStyle === option.value}
+                  onclick={() =>
+                    store.updateConfig({ uniformFolderIconStyle: option.value })}
+                >
+                  <FolderIconGlyph style={option} size={16} />
+                </button>
+              {/each}
+            </div>
+          </div>
+
+          <div class="nn-setting-row">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingShowDocIcons")}</div>
+              <div class="nn-setting-desc">{store.t("settingShowDocIconsDesc")}</div>
+            </div>
+            <input
+              type="checkbox"
+              class="b3-switch"
+              checked={store.config.showDocIcons}
+              onchange={() =>
+                store.updateConfig({ showDocIcons: !store.config.showDocIcons })}
+            />
           </div>
         </div>
-        <input
-          type="range"
-          min="90"
-          max="110"
-          step="5"
-          value={store.config.uiScale}
-          oninput={(e) => store.updateConfig({ uiScale: Number(e.currentTarget.value) })}
-        />
       </div>
 
-      <div class="nn-setting-row is-stack-mobile">
-        <div class="nn-setting-info">
-          <div class="nn-setting-title">{store.t("settingAccentColor")}</div>
-        </div>
-        <div class="nn-swatch-row">
-          <button
-            type="button"
-            class="nn-swatch-theme-btn"
-            class:is-selected={!store.config.accentColor}
-            onclick={() => store.updateConfig({ accentColor: "" })}
-          >
-            {store.t("settingAccentTheme")}
-          </button>
-          {#each FOLDER_COLOR_SWATCHES as sw (sw.hex)}
-            <button
-              type="button"
-              class="nn-swatch-dot"
-              class:is-selected={store.config.accentColor === sw.hex}
-              style="background: {sw.hex}"
-              title={sw.name}
-              aria-label={sw.name}
-              onclick={() => store.updateConfig({ accentColor: sw.hex })}
-            ></button>
-          {/each}
+      <div class="nn-setting-group">
+        <div class="nn-setting-group-title">{store.t("settingsGroupInterface")}</div>
+        <div class="nn-setting-group-card">
+          <div class="nn-setting-row">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingDesktopBg")}</div>
+            </div>
+            <select
+              class="b3-select"
+              value={store.config.desktopBackground}
+              onchange={(e) =>
+                store.setDesktopBackground(e.currentTarget.value as "separate" | "unified")}
+            >
+              <option value="separate">{store.t("bgSeparate")}</option>
+              <option value="unified">{store.t("bgUnified")}</option>
+            </select>
+          </div>
+
+          <div class="nn-setting-row">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">
+                {store.t("settingUiScale")} ({store.config.uiScale}%)
+              </div>
+            </div>
+            <input
+              type="range"
+              min="90"
+              max="110"
+              step="5"
+              value={store.config.uiScale}
+              oninput={(e) => store.updateConfig({ uiScale: Number(e.currentTarget.value) })}
+            />
+          </div>
+
+          <div class="nn-setting-row is-stack-mobile">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingAccentColor")}</div>
+            </div>
+            <div class="nn-swatch-row">
+              <button
+                type="button"
+                class="nn-swatch-theme-btn"
+                class:is-selected={!store.config.accentColor}
+                onclick={() => store.updateConfig({ accentColor: "" })}
+              >
+                {store.t("settingAccentTheme")}
+              </button>
+              {#each FOLDER_COLOR_SWATCHES as sw (sw.hex)}
+                <button
+                  type="button"
+                  class="nn-swatch-dot"
+                  class:is-selected={store.config.accentColor === sw.hex}
+                  style="background: {sw.hex}"
+                  title={sw.name}
+                  aria-label={sw.name}
+                  onclick={() => store.updateConfig({ accentColor: sw.hex })}
+                ></button>
+              {/each}
+            </div>
+          </div>
         </div>
       </div>
     {:else if activeTab === "calendarTools"}
@@ -767,14 +890,63 @@
 
       <div class="nn-setting-row">
         <div class="nn-setting-info">
-          <div class="nn-setting-title">{store.t("toggleSearch")}</div>
-          <div class="nn-setting-desc">{store.t("settingShowSearchBarDesc")}</div>
+          <div class="nn-setting-title">{store.t("settingCalendarViewMode")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={store.config.calendarViewMode}
+          onchange={(e) =>
+            store.updateConfig({
+              calendarViewMode: e.currentTarget.value as "week" | "month",
+            })}
+        >
+          <option value="week">{store.t("calendarViewWeek")}</option>
+          <option value="month">{store.t("calendarViewMonth")}</option>
+        </select>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingCalendarPosition")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={store.config.calendarPosition}
+          onchange={(e) =>
+            store.updateConfig({
+              calendarPosition: e.currentTarget.value as "top" | "bottom",
+            })}
+        >
+          <option value="top">{store.t("calendarPositionTop")}</option>
+          <option value="bottom">{store.t("calendarPositionBottom")}</option>
+        </select>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingCalendarShowWeekNumber")}</div>
+          <div class="nn-setting-desc">{store.t("settingCalendarShowWeekNumberDesc")}</div>
         </div>
         <input
           type="checkbox"
           class="b3-switch"
-          checked={store.config.showSearchBar}
-          onchange={() => store.toggleSearchBar()}
+          checked={store.config.calendarShowWeekNumber}
+          onchange={(e) =>
+            store.updateConfig({ calendarShowWeekNumber: e.currentTarget.checked })}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingCalendarShowQuarterNumber")}</div>
+          <div class="nn-setting-desc">{store.t("settingCalendarShowQuarterNumberDesc")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.calendarShowQuarterNumber}
+          onchange={(e) =>
+            store.updateConfig({ calendarShowQuarterNumber: e.currentTarget.checked })}
         />
       </div>
 
@@ -834,12 +1006,16 @@
           <div class="nn-setting-title">{store.t("aboutRepo")}</div>
         </div>
         <a
-          class="nn-about-link"
+          class="nn-about-link nn-about-repo-link"
           href={pluginMeta.url}
           target="_blank"
           rel="noreferrer noopener"
+          title={pluginMeta.url}
         >
-          {pluginMeta.url}
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+            <path fill="currentColor" d={GITHUB_ICON_PATH} />
+          </svg>
+          <span>GitHub</span>
         </a>
       </div>
     {/if}

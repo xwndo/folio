@@ -1,8 +1,10 @@
 <script lang="ts">
+  import DocIconGlyph from "./DocIconGlyph.svelte";
   import { openDocContextMenu } from "../core/actions";
   import { formatRelativeTime } from "../core/mapper";
   import type { NavigatorStore } from "../core/store.svelte";
   import type { DocItem, DragPayload } from "../core/types";
+  import { UNIFORM_FOLDER_ICON_STYLES } from "../core/toolbarIcons";
 
   interface Props {
     store: NavigatorStore;
@@ -11,13 +13,29 @@
 
   let { store, doc }: Props = $props();
 
+  const DOC_MIME = "application/x-siyuan-nn-doc";
+
   let imageFailed = $state(false);
+  let dropPosition = $state<"before" | "after" | null>(null);
 
   let isActive = $derived(store.activeDocId === doc.id);
   let effective = $derived(store.effectiveAppearance);
   let isCompact = $derived(effective.mode === "compact");
   let showThumbnail = $derived(
     !isCompact && store.config.showFeatureImage && Boolean(doc.featureImageUrl) && !imageFailed
+  );
+  let uniformFolder = $derived(store.config.iconEffect === "uniformFolder");
+  let folderStyle = $derived(
+    UNIFORM_FOLDER_ICON_STYLES.find(
+      (style) => style.value === store.config.uniformFolderIconStyle
+    ) ?? UNIFORM_FOLDER_ICON_STYLES[0]
+  );
+  // The uniform effect supplies an icon even for documents without a native one.
+  let showDocIcon = $derived(
+    store.config.showDocIcons && (uniformFolder || doc.icon.type !== "none")
+  );
+  let docIconStrokeWidth = $derived(
+    folderStyle.mode === "stroke" ? (folderStyle.strokeWidth ?? 1.3) : 1.3
   );
   let inlineCountText = $derived.by(() => {
     if (effective.textCount === "none" || !doc.textStats) return "";
@@ -83,6 +101,44 @@
   function handleDragEnd() {
     store.draggingPayload = null;
   }
+
+  function handleDragOver(event: DragEvent) {
+    if (
+      !store.draggingPayload &&
+      !event.dataTransfer?.types.includes(DOC_MIME)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    const el = event.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    dropPosition = event.clientY - rect.top < rect.height / 2 ? "before" : "after";
+  }
+
+  function handleDragLeave() {
+    dropPosition = null;
+  }
+
+  function handleDrop(event: DragEvent) {
+    event.preventDefault();
+    const position = dropPosition ?? "after";
+    dropPosition = null;
+    let payload: DragPayload | null = store.draggingPayload;
+    if (!payload) {
+      const raw = event.dataTransfer?.getData(DOC_MIME);
+      if (raw) {
+        try {
+          payload = JSON.parse(raw) as DragPayload;
+        } catch {
+          payload = null;
+        }
+      }
+    }
+    store.draggingPayload = null;
+    if (!payload) return;
+    void store.reorderDocToTarget(payload, doc.id, position);
+  }
 </script>
 
 <div
@@ -90,6 +146,8 @@
   class:is-active={isActive}
   class:is-pinned={doc.isPinned}
   class:is-compact={isCompact}
+  class:is-drop-before={dropPosition === "before"}
+  class:is-drop-after={dropPosition === "after"}
   data-doc-id={doc.id}
   role="option"
   aria-selected={isActive}
@@ -99,6 +157,9 @@
   oncontextmenu={handleContextMenu}
   ondragstart={handleDragStart}
   ondragend={handleDragEnd}
+  ondragover={handleDragOver}
+  ondragleave={handleDragLeave}
+  ondrop={handleDrop}
   onkeydown={(e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -117,8 +178,19 @@
           </span>
         {/if}
 
-        {#if doc.icon.type === "emoji"}
-          <span class="nn-card-emoji" aria-hidden="true">{doc.icon.value}</span>
+        {#if showDocIcon}
+          {#if uniformFolder}
+            <DocIconGlyph strokeWidth={docIconStrokeWidth} size={14} />
+          {:else if doc.icon.type === "emoji"}
+            <span class="nn-card-emoji" aria-hidden="true">{doc.icon.value}</span>
+          {:else if doc.icon.type === "image"}
+            <img
+              class="nn-card-emoji nn-doc-icon-img"
+              src={doc.icon.value}
+              alt=""
+              aria-hidden="true"
+            />
+          {/if}
         {/if}
 
         <span class="nn-card-title" class:is-multiline={effective.titleRows > 1} title={doc.hpath}>

@@ -53,15 +53,35 @@ export function parseIal(ial?: string): Record<string, string> {
   return attrs;
 }
 
+const DYNAMIC_ICON_PREFIX = "api/icon/getDynamicIcon";
+
+/** Resolve a SiYuan `icon` attribute into something the UI can render directly. */
 export function formatSiyuanIcon(icon?: string): DocIcon {
   if (!icon || !icon.trim()) {
     return { type: "none", value: "" };
   }
-  const trimmed = icon.trim();
+  // IAL values may contain HTML-escaped ampersands (dynamic icon query strings)
+  const trimmed = icon.trim().replaceAll("&amp;", "&");
 
-  // Image path or SVG reference
-  if (trimmed.includes(".") || trimmed.includes("/") || trimmed.startsWith("icon")) {
-    return { type: "image", value: trimmed };
+  // Network image icons (the "link" tab of the native emoji picker)
+  try {
+    const url = new URL(trimmed);
+    if ((url.protocol === "http:" || url.protocol === "https:") && url.host) {
+      return { type: "image", value: url.href };
+    }
+  } catch {
+    // Not an absolute URL; fall through
+  }
+
+  // Dynamic icons are kernel endpoints; keep the query string intact
+  if (trimmed.startsWith(DYNAMIC_ICON_PREFIX)) {
+    return { type: "image", value: `/${trimmed.replace(/^\/+/, "")}` };
+  }
+
+  // Uploaded custom icons are served from /emojis/
+  if (trimmed.includes(".") || trimmed.includes("/")) {
+    const relative = trimmed.replace(/^\/+/, "").replace(/^emojis\//, "");
+    return { type: "image", value: `/emojis/${relative}` };
   }
 
   // Hex Unicode codepoint(s) like "1f4c1" or "1f468-200d-1f4bb"
@@ -336,8 +356,15 @@ export function buildHybridTree(
         return cmp !== 0 ? cmp : collator.compare(a.name, b.name);
       }
       case "name-asc":
-      case "custom":
         return collator.compare(a.name, b.name);
+      case "custom": {
+        const ao = customOrderMap[a.docId ?? ""];
+        const bo = customOrderMap[b.docId ?? ""];
+        if (ao !== undefined && bo !== undefined) return ao - bo;
+        if (ao !== undefined) return -1;
+        if (bo !== undefined) return 1;
+        return collator.compare(a.name, b.name);
+      }
     }
   }
 
@@ -477,6 +504,12 @@ export function buildTagTree(docs: DocItem[]): TagNode[] {
   return finalize(rootMap);
 }
 
+let customOrderMap: Record<string, number> = {};
+
+export function setCustomDocOrder(order: Record<string, number>): void {
+  customOrderMap = order;
+}
+
 export function compareDocs(a: DocItem, b: DocItem, sortBy: SortOrder, pinFirst = true): number {
   if (pinFirst && a.isPinned !== b.isPinned) {
     return a.isPinned ? -1 : 1;
@@ -484,6 +517,19 @@ export function compareDocs(a: DocItem, b: DocItem, sortBy: SortOrder, pinFirst 
 
   let cmp = 0;
   switch (sortBy) {
+    case "custom": {
+      const ao = customOrderMap[a.id];
+      const bo = customOrderMap[b.id];
+      const avail = ao !== undefined && bo !== undefined;
+      cmp = avail
+        ? ao - bo
+        : ao !== undefined
+          ? -1
+          : bo !== undefined
+            ? 1
+            : (b.updated || "").localeCompare(a.updated || "");
+      break;
+    }
     case "updated-desc":
       cmp = (b.updated || "").localeCompare(a.updated || "");
       break;

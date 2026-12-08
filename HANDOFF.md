@@ -1,6 +1,6 @@
 # Folio（书页）插件交接文档
 
-**当前版本**：`0.4.7`  
+**当前版本**：`0.4.8`  
 **插件 ID / 仓库名**：`folio`  
 **展示名称**：英文 `Folio` / 中文 `书页`  
 **技术栈**：Svelte 5 (Runes) + TypeScript + Vite 8 + Vitest 5  
@@ -13,9 +13,10 @@
 folio/
 ├── plugin.json                      # 思源插件元数据（name/version/displayName/readme）
 ├── package.json                     # npm 脚本与依赖（typescript 5.9.x 适配 svelte-check）
+├── RELEASE_NOTES.md                 # 当前版本发布说明（中英双语），release.yml 用 body_path 写入 Release
 ├── vite.config.ts                   # CJS 库构建配置，external ["siyuan"]，产物输出到 dist/
 ├── vitest.config.ts                 # 独立单元测试配置（与 build.lib 解耦）
-├── .github/workflows/release.yml    # 推送 v* Tag 自动校验、测试、打包并发布 package.zip
+├── .github/workflows/release.yml    # 推送 v* Tag 自动校验、测试、打包并发布 package.zip + 正式更新说明
 ├── scripts/
 │   ├── generate-icon.mjs            # 纯 Node 绘制 160x160 书本+导航箭头 PNG 图标
 │   ├── link-plugin.mjs              # 将 dist/ 软链接到思源工作空间 data/plugins/folio
@@ -33,8 +34,11 @@ folio/
     ├── components/
     │   ├── NavigatorApp.svelte      # 外层容器（水平/垂直分栏、拖拽分隔条、单双栏切换、CSS 变量注入）
     │   ├── NavTreePane.svelte       # 左栏顶部工具栏 + 快捷视图 + 迷你月历 + 笔记本树 + 标签树
-    │   ├── MiniCalendar.svelte      # 内置月历筛选器（活跃日期圆点指示）
-    │   ├── FolderTreeItem.svelte    # 递归目录节点（彩虹配色、缩进引导线、直接·总数计数、拖拽落点）
+│   ├── MiniCalendar.svelte      # 内置日历筛选器（周视图 / 月视图、仅今天高亮、ISO 周号与季号）
+│   ├── IconEffect.svelte        # 图标效果显示层覆盖（默认原样渲染 / 统一文件夹）
+│   ├── FolderIconGlyph.svelte   # 按注册表渲染 5 种统一文件夹图标
+│   ├── DocIconGlyph.svelte      # 统一效果下列表文档用的线框文档图标
+│   ├── FolderTreeItem.svelte    # 递归目录节点（彩虹配色、缩进引导线、直接·总数计数、拖拽落点）
     │   ├── TagTreeItem.svelte       # 递归标签树节点
     │   ├── NoteListPane.svelte      # 中栏顶部工具栏 + 搜索栏 + 目录正文横幅 + 多级分组/日期分组/平铺列表
     │   ├── NoteGroupSection.svelte  # 递归多级子目录分组组件（吸顶标题、折叠、悬停打开正文/进入目录、拖拽）

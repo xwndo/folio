@@ -1,4 +1,4 @@
-import { confirm, Menu, openDocTreeMenu, openInputDialog } from "siyuan";
+import { confirm, Menu, openDocTreeMenu, openEmoji, openInputDialog } from "siyuan";
 
 export function scrollChildIntoView(
   container: HTMLElement | undefined,
@@ -90,6 +90,48 @@ export function promptDeleteDoc(store: NavigatorStore, doc: DocItem): void {
   );
 }
 
+type IconPickerTarget =
+  | { kind: "doc"; docId: string; notebookId: string }
+  | { kind: "notebook"; notebookId: string };
+
+/**
+ * Open SiYuan's native emoji/icon picker and persist the selection the same
+ * way the built-in file tree does (icon attribute for docs, notebook conf for
+ * notebooks). The picker supports emoji, uploaded custom icons, network URLs,
+ * dynamic icons, random icons and removal.
+ */
+function openNativeIconPicker(
+  store: NavigatorStore,
+  position: { x: number; y: number },
+  target: IconPickerTarget
+): void {
+  // Older SiYuan builds do not expose the standalone picker; the native
+  // doc-tree menu still contains its own "Change Icon" entry.
+  if (typeof openEmoji !== "function") {
+    void openDocTreeMenu({
+      position,
+      items:
+        target.kind === "doc"
+          ? [{ notebookId: target.notebookId, id: target.docId }]
+          : [{ notebookId: target.notebookId }],
+    });
+    return;
+  }
+
+  openEmoji({
+    position,
+    // Dynamic icons need to be bound to the target block/notebook
+    targetID: target.kind === "doc" ? target.docId : target.notebookId,
+    selectedCB: (icon) => {
+      if (target.kind === "doc") {
+        void store.setDocIcon(target.docId, icon);
+      } else {
+        void store.setNotebookIcon(target.notebookId, icon);
+      }
+    },
+  });
+}
+
 export function openDocContextMenu(
   store: NavigatorStore,
   doc: DocItem,
@@ -142,6 +184,19 @@ export function openDocContextMenu(
   });
 
   menu.addSeparator();
+
+  menu.addItem({
+    icon: "iconEmoji",
+    label: store.t("changeDocIcon"),
+    click: () => {
+      menu.close();
+      openNativeIconPicker(
+        store,
+        { x: event.clientX, y: event.clientY },
+        { kind: "doc", docId: doc.id, notebookId: doc.notebookId }
+      );
+    },
+  });
 
   menu.addItem({
     icon: "iconEdit",
@@ -258,6 +313,25 @@ export function openFolderNodeContextMenu(
   }
 
   menu.addSeparator();
+
+  const iconTarget: IconPickerTarget | null =
+    node.kind === "notebook"
+      ? { kind: "notebook", notebookId: node.notebookId }
+      : node.docId
+        ? { kind: "doc", docId: node.docId, notebookId: node.notebookId }
+        : null;
+
+  if (iconTarget) {
+    const target: IconPickerTarget = iconTarget;
+    menu.addItem({
+      icon: "iconEmoji",
+      label: store.t(node.kind === "notebook" ? "changeNotebookIcon" : "changeDocIcon"),
+      click: () => {
+        menu.close();
+        openNativeIconPicker(store, { x: event.clientX, y: event.clientY }, target);
+      },
+    });
+  }
 
   const favorited = store.isFavorited(node.nodeId);
   menu.addItem({
@@ -385,12 +459,6 @@ export function openNavMoreMenu(
   menu.addSeparator();
 
   menu.addItem({
-    icon: "iconFocus",
-    label: store.t("revealActiveDoc"),
-    click: () => store.revealCurrentActiveDoc(),
-  });
-
-  menu.addItem({
     icon: "iconRefresh",
     label: store.t("refresh"),
     click: () => void store.refresh(false),
@@ -416,6 +484,7 @@ export function openSortMenu(
   const menu = new Menu("nn-sort-menu");
   if (menu.isOpen) return;
   const options: Array<{ value: SortOrder; labelKey: string }> = [
+    { value: "custom", labelKey: "sortCustom" },
     { value: "updated-desc", labelKey: "sortUpdatedDesc" },
     { value: "updated-asc", labelKey: "sortUpdatedAsc" },
     { value: "created-desc", labelKey: "sortCreatedDesc" },

@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import NoteCard from "./NoteCard.svelte";
   import NoteGroupSection from "./NoteGroupSection.svelte";
+  import IconEffect from "./IconEffect.svelte";
   import {
     openAppearanceMenu,
     openFolderNodeContextMenu,
@@ -363,8 +364,15 @@
                 style={scopeNode?.customColor ? `color: ${scopeNode.customColor}` : ""}
                 aria-hidden="true"
               >
-                {#if scopeNode?.icon.type === "emoji"}
+                <IconEffect
+                  {store}
+                  applyEffect={store.selection.kind !== "favorites"}
+                  size={13}
+                >
+                  {#if scopeNode?.icon.type === "emoji"}
                   <span class="nn-emoji-icon">{scopeNode.icon.value}</span>
+                {:else if scopeNode?.icon.type === "image"}
+                  <img class="nn-emoji-icon nn-doc-icon-img" src={scopeNode.icon.value} alt="" />
                 {:else if store.selection.kind === "favorites"}
                   <svg viewBox="0 0 16 16" width="13" height="13">
                     <path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z" />
@@ -378,6 +386,7 @@
                     <path fill="currentColor" d="M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Z" />
                   </svg>
                 {/if}
+                </IconEffect>
               </span>
 
               <span class="nn-group-title" title={scopeNode?.hpath || store.currentScopeTitle}>

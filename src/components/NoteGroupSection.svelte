@@ -1,6 +1,7 @@
 <script lang="ts">
   import Self from "./NoteGroupSection.svelte";
   import NoteCard from "./NoteCard.svelte";
+  import IconEffect from "./IconEffect.svelte";
   import { openFolderNodeContextMenu } from "../core/actions";
   import type { NavigatorStore } from "../core/store.svelte";
   import type { DragPayload, FolderNode, NoteFolderGroup } from "../core/types";
@@ -143,17 +144,21 @@
       style={group.folder.customColor ? `color: ${group.folder.customColor}` : ""}
       aria-hidden="true"
     >
-      {#if group.folder.icon.type === "emoji"}
-        <span class="nn-emoji-icon">{group.folder.icon.value}</span>
-      {:else if isNotebookGroup}
-        <svg viewBox="0 0 16 16" width="13" height="13">
-          <path fill="currentColor" d="M3.5 2A1.5 1.5 0 0 0 2 3.5v9A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 12.5 2h-9ZM5 3.5h7.5v9H5v-9Zm-1.5 0H4v9h-.5a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5Z" />
-        </svg>
-      {:else}
-        <svg viewBox="0 0 16 16" width="13" height="13">
-          <path fill="currentColor" d="M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Z" />
-        </svg>
-      {/if}
+      <IconEffect {store} size={13}>
+        {#if group.folder.icon.type === "emoji"}
+          <span class="nn-emoji-icon">{group.folder.icon.value}</span>
+        {:else if group.folder.icon.type === "image"}
+          <img class="nn-emoji-icon nn-doc-icon-img" src={group.folder.icon.value} alt="" />
+        {:else if isNotebookGroup}
+          <svg viewBox="0 0 16 16" width="13" height="13">
+            <path fill="currentColor" d="M3.5 2A1.5 1.5 0 0 0 2 3.5v9A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 12.5 2h-9ZM5 3.5h7.5v9H5v-9Zm-1.5 0H4v9h-.5a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5Z" />
+          </svg>
+        {:else}
+          <svg viewBox="0 0 16 16" width="13" height="13">
+            <path fill="currentColor" d="M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Z" />
+          </svg>
+        {/if}
+      </IconEffect>
     </span>
 
     <span class="nn-group-title" title={group.folder.hpath}>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import FolderTreeItem from "./FolderTreeItem.svelte";
+  import IconEffect from "./IconEffect.svelte";
   import MiniCalendar from "./MiniCalendar.svelte";
   import TagTreeItem from "./TagTreeItem.svelte";
   import {
@@ -175,6 +176,12 @@
     </div>
   </header>
 
+  {#if store.config.showCalendar && store.config.calendarPosition === "top"}
+    <div class="nn-calendar-dock is-top">
+      <MiniCalendar {store} />
+    </div>
+  {/if}
+
   <div class="nn-nav-scroll" bind:this={navScrollEl}>
     {#if store.error}
       <div class="nn-nav-status is-error">
@@ -196,13 +203,11 @@
         </button>
       </div>
     {/if}
-    {#if store.config.showCalendar}
-      <MiniCalendar {store} />
-    {/if}
     {#if store.config.showShortcutsSection}
       <section class="nn-nav-section">
         <div class="nn-section-label">{store.t("shortcuts")}</div>
 
+        {#if store.config.showShortcutAll}
         <div
           class="nn-tree-row nn-shortcut-row"
           class:is-selected={store.selection.kind === "all"}
@@ -221,7 +226,9 @@
             <span class="nn-count-badge">{store.totalDocCount}</span>
           {/if}
         </div>
+        {/if}
 
+        {#if store.config.showShortcutPinned}
         <div
           class="nn-tree-row nn-shortcut-row"
           class:is-selected={store.selection.kind === "pinned"}
@@ -240,7 +247,9 @@
             <span class="nn-count-badge">{store.pinnedCount}</span>
           {/if}
         </div>
+        {/if}
 
+        {#if store.config.showShortcutRecent}
         <div
           class="nn-tree-row nn-shortcut-row"
           class:is-selected={store.selection.kind === "recent"}
@@ -256,7 +265,9 @@
           </span>
           <span class="nn-node-label">{store.t("recentNotes")}</span>
         </div>
+        {/if}
 
+        {#if store.config.showShortcutFavorites}
         <div
           class="nn-tree-row nn-shortcut-row"
           class:is-selected={store.selection.kind === "favorites"}
@@ -279,27 +290,6 @@
           }}
           onkeydown={(e) => e.key === "Enter" && store.selectTarget({ kind: "favorites" })}
         >
-          {#if store.favoriteItems.length > 0}
-            <button
-              type="button"
-              class="nn-chevron-btn nn-shortcut-chevron"
-              aria-label="Toggle"
-              onclick={(e) => {
-                e.stopPropagation();
-                favoritesCollapsed = !favoritesCollapsed;
-              }}
-            >
-              <svg
-                class="nn-chevron-svg"
-                class:is-collapsed={favoritesCollapsed}
-                viewBox="0 0 16 16"
-                width="12"
-                height="12"
-              >
-                <path fill="currentColor" d="M4.2 5.5a.75.75 0 0 1 1.06 0L8 8.24l2.74-2.74a.75.75 0 1 1 1.06 1.06l-3.27 3.27a.75.75 0 0 1-1.06 0L4.2 6.56a.75.75 0 0 1 0-1.06Z" />
-              </svg>
-            </button>
-          {/if}
           <span class="nn-node-icon nn-favorite-star" aria-hidden="true">
             <svg viewBox="0 0 16 16" width="14" height="14">
               <path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z" />
@@ -359,16 +349,21 @@
                 }}
               >
                 <span class="nn-node-icon" aria-hidden="true">
+                  <IconEffect {store} applyEffect={fav.kind !== "doc"} size={13}>
                   {#if fav.kind === "doc"}
-                    {#if fav.doc.icon.type === "emoji"}
-                      <span class="nn-emoji-icon">{fav.doc.icon.value}</span>
-                    {:else}
-                      <svg viewBox="0 0 16 16" width="13" height="13">
+                  {#if fav.doc.icon.type === "emoji"}
+                    <span class="nn-emoji-icon">{fav.doc.icon.value}</span>
+                  {:else if fav.doc.icon.type === "image"}
+                    <img class="nn-emoji-icon nn-doc-icon-img" src={fav.doc.icon.value} alt="" />
+                  {:else}
+                    <svg viewBox="0 0 16 16" width="13" height="13">
                         <path fill="currentColor" d="M3.5 1.5A1.5 1.5 0 0 0 2 3v10a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 14 13V5.621a1.5 1.5 0 0 0-.44-1.06l-2.121-2.122A1.5 1.5 0 0 0 10.379 2H3.5v-.5Zm0 1.5h6v2.5A1.5 1.5 0 0 0 11 7h1.5v6h-9V3Z" />
                       </svg>
                     {/if}
                   {:else if fav.node.icon.type === "emoji"}
                     <span class="nn-emoji-icon">{fav.node.icon.value}</span>
+                  {:else if fav.node.icon.type === "image"}
+                    <img class="nn-emoji-icon nn-doc-icon-img" src={fav.node.icon.value} alt="" />
                   {:else if fav.kind === "notebook"}
                     <svg viewBox="0 0 16 16" width="13" height="13">
                       <path fill="currentColor" d="M3.5 2A1.5 1.5 0 0 0 2 3.5v9A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 12.5 2h-9ZM5 3.5h7.5v9H5v-9Zm-1.5 0H4v9h-.5a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5Z" />
@@ -378,6 +373,7 @@
                       <path fill="currentColor" d="M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Z" />
                     </svg>
                   {/if}
+                  </IconEffect>
                 </span>
                 <span class="nn-node-label" title={fav.name}>
                   {fav.name || store.t("untitledNote")}
@@ -386,9 +382,11 @@
             {/each}
           </div>
         {/if}
+        {/if}
       </section>
     {/if}
 
+    {#if store.config.showNotebookSection}
     <section class="nn-nav-section">
       <div
         role="button"
@@ -489,6 +487,7 @@
         </div>
       {/if}
     </section>
+    {/if}
 
     {#if store.config.showTagsSection}
       <section class="nn-nav-section">
@@ -535,5 +534,12 @@
         {/if}
       </section>
     {/if}
+
   </div>
+
+  {#if store.config.showCalendar && store.config.calendarPosition === "bottom"}
+    <div class="nn-calendar-dock is-bottom">
+      <MiniCalendar {store} />
+    </div>
+  {/if}
 </aside>

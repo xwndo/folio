@@ -113,6 +113,7 @@ export type SelectionTarget =
   | { kind: "tag"; tag: string };
 
 export type SortOrder =
+  | "custom"
   | "updated-desc"
   | "updated-asc"
   | "created-desc"
@@ -135,6 +136,43 @@ export type NavRainbowMode = "none" | "icon" | "bar";
 export type NavExpandMode = "doubleClick" | "click";
 export type FeatureImageSize = 48 | 64 | 80;
 export type TextCountDisplay = "none" | "chars" | "words";
+
+/** Display-only icon effects. Never writes back to SiYuan's icon attributes. */
+export type IconEffect = "default" | "uniformFolder";
+
+export interface IconEffectOption {
+  value: IconEffect;
+  labelKey: string;
+  descKey: string;
+}
+
+/** Visual variants available for the "uniformFolder" display-only effect. */
+export type FolderIconStyle = "outline" | "bold" | "solid" | "rounded" | "stacked";
+
+export interface FolderIconStyleDefinition {
+  value: FolderIconStyle;
+  labelKey: string;
+  path: string;
+  mode: "stroke" | "fill";
+  strokeWidth?: number;
+}
+
+/**
+ * Registry of icon effects shown in Appearance settings. Adding a new effect
+ * later only requires one entry here plus a render branch in IconEffect.svelte.
+ */
+export const ICON_EFFECT_OPTIONS: readonly IconEffectOption[] = [
+  {
+    value: "default",
+    labelKey: "iconEffectDefault",
+    descKey: "iconEffectDefaultDesc",
+  },
+  {
+    value: "uniformFolder",
+    labelKey: "iconEffectUniformFolder",
+    descKey: "iconEffectUniformFolderDesc",
+  },
+];
 
 export interface FolderAppearanceOverride {
   mode?: ListDensityMode;
@@ -179,13 +217,24 @@ export interface NavigatorConfig {
   listIndent: number;
   listShowIndentGuides: boolean;
   sortBy: SortOrder;
+  /** docId -> order index, captured from file-tree order after drag sort */
+  docOrder: Record<string, number>;
   navSortBy: NavSortOrder;
   showShortcutsSection: boolean;
+  showShortcutAll: boolean;
+  showShortcutPinned: boolean;
+  showShortcutRecent: boolean;
+  showShortcutFavorites: boolean;
+  showNotebookSection: boolean;
   showTagsSection: boolean;
   showUntagged: boolean;
   showHiddenItems: boolean;
   hiddenNodeIds: string[];
   showCalendar: boolean;
+  calendarPosition: "top" | "bottom";
+  calendarViewMode: "week" | "month";
+  calendarShowWeekNumber: boolean;
+  calendarShowQuarterNumber: boolean;
   showSearchBar: boolean;
   navRainbowMode: NavRainbowMode;
   navExpandMode: NavExpandMode;
@@ -197,6 +246,10 @@ export interface NavigatorConfig {
   navFontSize: number;
   navLineHeight: number;
   desktopBackground: DesktopBackgroundMode;
+  iconEffect: IconEffect;
+  uniformFolderIconStyle: FolderIconStyle;
+  /** Whether list-pane document rows render an icon at all. */
+  showDocIcons: boolean;
   showQuickActions: boolean;
   showTaskProgress: boolean;
   fileNameRows: 1 | 2 | 3;
@@ -230,6 +283,12 @@ export interface DragPayload {
   title: string;
 }
 
+export interface NotebookDragPayload {
+  kind: "notebook";
+  notebookId: string;
+  title: string;
+}
+
 export const DEFAULT_CONFIG: NavigatorConfig = {
   leftPaneWidth: 215,
   topPaneHeight: 240,
@@ -247,13 +306,23 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   listIndent: 16,
   listShowIndentGuides: true,
   sortBy: "updated-desc",
+  docOrder: {},
   navSortBy: "custom",
   showShortcutsSection: true,
+  showShortcutAll: true,
+  showShortcutPinned: true,
+  showShortcutRecent: true,
+  showShortcutFavorites: true,
+  showNotebookSection: true,
   showTagsSection: true,
   showUntagged: true,
   showHiddenItems: false,
   hiddenNodeIds: [],
   showCalendar: false,
+  calendarPosition: "top",
+  calendarViewMode: "week",
+  calendarShowWeekNumber: false,
+  calendarShowQuarterNumber: false,
   showSearchBar: true,
   navRainbowMode: "none",
   navExpandMode: "doubleClick",
@@ -265,6 +334,9 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   navFontSize: 14,
   navLineHeight: 1.35,
   desktopBackground: "separate",
+  iconEffect: "default",
+  uniformFolderIconStyle: "outline",
+  showDocIcons: true,
   showQuickActions: true,
   showTaskProgress: true,
   fileNameRows: 1,
