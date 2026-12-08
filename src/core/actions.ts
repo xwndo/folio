@@ -1,4 +1,35 @@
 import { confirm, Menu, openDocTreeMenu, openInputDialog } from "siyuan";
+
+export function scrollChildIntoView(
+  container: HTMLElement | undefined,
+  target: HTMLElement | null | undefined,
+  options: { onlyIfOutOfView?: boolean; behavior?: ScrollBehavior } = {}
+): void {
+  if (!container || !target) return;
+  const containerRect = container.getBoundingClientRect();
+  const targetRect = target.getBoundingClientRect();
+  if (containerRect.height <= 0 || targetRect.height <= 0) return;
+
+  if (
+    options.onlyIfOutOfView &&
+    targetRect.top >= containerRect.top &&
+    targetRect.bottom <= containerRect.bottom
+  ) {
+    return;
+  }
+
+  const targetTop =
+    container.scrollTop +
+    (targetRect.top - containerRect.top) -
+    (containerRect.height - targetRect.height) / 2;
+
+  const clampedTop = Math.max(0, targetTop);
+  if (options.behavior === "smooth" && typeof container.scrollTo === "function") {
+    container.scrollTo({ top: clampedTop, behavior: "smooth" });
+  } else {
+    container.scrollTop = clampedTop;
+  }
+}
 import { FOLDER_COLOR_SWATCHES } from "./mapper";
 import type { NavigatorStore } from "./store.svelte";
 import type {
@@ -87,6 +118,14 @@ export function openDocContextMenu(
     icon: "iconPin",
     label: doc.isPinned ? store.t("unpinNote") : store.t("pinNote"),
     click: () => void store.togglePin(doc),
+  });
+
+  menu.addItem({
+    icon: "iconFavorite",
+    label: store.isFavorited(doc.id)
+      ? store.t("removeFromFavorites")
+      : store.t("addToFavorites"),
+    click: () => store.toggleFavorite(doc.id),
   });
 
   menu.addItem({
@@ -219,6 +258,13 @@ export function openFolderNodeContextMenu(
   }
 
   menu.addSeparator();
+
+  const favorited = store.isFavorited(node.nodeId);
+  menu.addItem({
+    icon: "iconFavorite",
+    label: favorited ? store.t("removeFromFavorites") : store.t("addToFavorites"),
+    click: () => store.toggleFavorite(node.nodeId),
+  });
 
   const hidden = store.isNodeHidden(node.nodeId);
   menu.addItem({
@@ -494,14 +540,14 @@ export function openAppearanceMenu(
 
   menu.addItem({
     icon: "iconList",
-    label: `${store.t("listModeStandard")}${store.config.listMode === "standard" ? store.t("defaultBadge") : ""}`,
+    label: store.t("listModeStandard"),
     checked: effective.mode === "standard",
     click: () => store.setCurrentAppearancePatch({ mode: "standard" }),
   });
 
   menu.addItem({
     icon: "iconAlignLeft",
-    label: `${store.t("listModeCompact")}${store.config.listMode === "compact" ? store.t("defaultBadge") : ""}`,
+    label: store.t("listModeCompact"),
     checked: effective.mode === "compact",
     click: () => store.setCurrentAppearancePatch({ mode: "compact" }),
   });
@@ -560,14 +606,6 @@ export function openAppearanceMenu(
   });
 
   menu.addSeparator();
-
-  if (store.selection.kind === "notebook" || store.selection.kind === "folder") {
-    menu.addItem({
-      icon: "iconFolder",
-      label: store.t("resetSubfolderAppearances"),
-      click: () => store.resetSubfolderAppearances(),
-    });
-  }
 
   menu.addItem({
     icon: "iconRefresh",

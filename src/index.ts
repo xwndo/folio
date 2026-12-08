@@ -3,6 +3,7 @@ import { mount, unmount } from "svelte";
 import NavigatorApp from "./components/NavigatorApp.svelte";
 import SettingsModal from "./components/SettingsModal.svelte";
 import { NavigatorStore } from "./core/store.svelte";
+import { FOLIO_ICON_PATH } from "./core/toolbarIcons";
 import "./index.css";
 
 const PLUGIN_DOCK_TYPE = "folio-dock";
@@ -75,7 +76,10 @@ export default class FolioPlugin extends Plugin {
 
     this.addIcons(`
       <symbol id="iconFolio" viewBox="0 0 24 24">
-        <path fill="currentColor" d="M6.5 2A2.5 2.5 0 0 0 4 4.5v15A2.5 2.5 0 0 0 6.5 22h11a2.5 2.5 0 0 0 2.5-2.5v-15A2.5 2.5 0 0 0 17.5 2h-11ZM6.5 3.8H8v16.4H6.5a.7.7 0 0 1-.7-.7v-15a.7.7 0 0 1 .7-.7Zm3.3 0h7.7a.7.7 0 0 1 .7.7v15a.7.7 0 0 1-.7.7H9.8V3.8Zm2.45 4.45a.9.9 0 0 0 0 1.8h2.68l-3.96 3.96a.9.9 0 1 0 1.27 1.27l3.96-3.96v2.68a.9.9 0 1 0 1.8 0V9.15a.9.9 0 0 0-.9-.9h-4.85Z"/>
+        <path style="fill:none" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="${FOLIO_ICON_PATH}"/>
+      </symbol>
+      <symbol id="iconFavorite" viewBox="0 0 16 16">
+        <path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/>
       </symbol>
     `);
 

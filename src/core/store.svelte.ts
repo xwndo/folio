@@ -47,8 +47,10 @@ import {
   type FolderAppearanceOverride,
   type FolderNode,
   type ListDensityMode,
+  type ListToolbarButtonsConfig,
   type NavRainbowMode,
   type NavSortOrder,
+  type NavToolbarButtonsConfig,
   type NavigatorConfig,
   type NoteGroupingMode,
   type RawDocRow,
@@ -87,6 +89,7 @@ export class NavigatorStore {
   isCompactMode = $state<boolean>(false);
   mobileView = $state<"nav" | "list">("nav");
   workspaceCollapsed = $state<boolean>(false);
+  revealPulse = $state<{ docId: string; seq: number } | null>(null);
 
   private refreshTimer: number | null = null;
   private saveConfigTimer: number | null = null;
@@ -97,6 +100,7 @@ export class NavigatorStore {
   private deletedTombstones = new Map<string, number>();
   private pendingAttrOverrides = new Map<string, PendingAttrOverride>();
   private pendingAttrInFlight = new Set<string>();
+  private revealSeq = 0;
   private initialized = false;
   private initPromise: Promise<void> | null = null;
   private inFlightRefresh: Promise<void> | null = null;
@@ -149,8 +153,46 @@ export class NavigatorStore {
   );
 
   directGroupCollapseId = $derived.by<string | null>(() =>
-    this.currentScopeKey ? `root:${this.currentScopeKey}` : null
+    this.currentScopeKey
+      ? `root:${this.currentScopeKey}`
+      : this.selection.kind === "favorites"
+        ? "root:favorites"
+        : null
   );
+
+  favoriteSet = $derived.by(() => new Set(this.config.favoriteIds));
+
+  favoriteItems = $derived.by(() => {
+    const result: Array<
+      | { id: string; kind: "notebook" | "folder"; name: string; node: FolderNode }
+      | { id: string; kind: "doc"; name: string; doc: DocItem }
+    > = [];
+    const seen = new Set<string>();
+    for (const id of this.config.favoriteIds) {
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      if (id.startsWith("nb:")) {
+        const node = this.treeData.folderNodeById.get(id);
+        if (node) {
+          result.push({ id, kind: "notebook", name: node.name, node });
+        }
+        continue;
+      }
+      const doc = this.treeData.docById.get(id);
+      if (!doc) continue;
+      if (doc.subFileCount > 0 || doc.isExplicitFolder) {
+        const node = this.treeData.folderNodeById.get(doc.id);
+        if (node) {
+          result.push({ id, kind: "folder", name: node.name, node });
+          continue;
+        }
+      }
+      result.push({ id, kind: "doc", name: doc.title, doc });
+    }
+    return result;
+  });
+
+  favoriteCount = $derived.by(() => this.favoriteItems.length);
 
   effectiveAppearance = $derived.by(() =>
     resolveFolderAppearance(this.config, this.currentScopeKey)
@@ -165,12 +207,15 @@ export class NavigatorStore {
       includeSubdocs: this.config.includeSubdocs,
       searchQuery: this.searchQuery,
       sortBy: this.config.sortBy,
+      favoriteIds: this.favoriteSet,
     })
   );
 
   isGroupedView = $derived.by(
     () =>
-      (this.selection.kind === "workspace" ||
+      (this.selection.kind === "all" ||
+        this.selection.kind === "workspace" ||
+        this.selection.kind === "favorites" ||
         this.selection.kind === "notebook" ||
         this.selection.kind === "folder") &&
       this.config.noteGrouping === "folder"
@@ -200,6 +245,7 @@ export class NavigatorStore {
       navSortBy: this.config.navSortBy,
       hiddenNodeIds: this.hiddenNodeSet,
       showHiddenItems: this.config.showHiddenItems,
+      favoriteIds: this.config.favoriteIds,
     });
   });
 
@@ -269,6 +315,8 @@ export class NavigatorStore {
         return i18n.pinnedNotes || "Pinned";
       case "recent":
         return i18n.recentNotes || "Recent";
+      case "favorites":
+        return i18n.favorites || "Favorites";
       case "untagged":
         return i18n.untagged || "Untagged";
       case "date":
@@ -323,6 +371,19 @@ export class NavigatorStore {
       collapsedListGroupIds: Array.isArray(raw.collapsedListGroupIds)
         ? raw.collapsedListGroupIds
         : [],
+      favoriteIds: Array.isArray(raw.favoriteIds) ? raw.favoriteIds : [],
+      navToolbarButtons: {
+        ...DEFAULT_CONFIG.navToolbarButtons,
+        ...(raw.navToolbarButtons && typeof raw.navToolbarButtons === "object"
+          ? raw.navToolbarButtons
+          : {}),
+      },
+      listToolbarButtons: {
+        ...DEFAULT_CONFIG.listToolbarButtons,
+        ...(raw.listToolbarButtons && typeof raw.listToolbarButtons === "object"
+          ? raw.listToolbarButtons
+          : {}),
+      },
     };
     if (raw.noteGrouping === undefined && raw.groupBySubfolder === false) {
       merged.noteGrouping = "none";
@@ -547,12 +608,30 @@ export class NavigatorStore {
         this.fallbackReconcileCount = 0;
       }
 
+      const prevUpdatedById = new Map<string, string>();
+      for (const prevRow of this.rawRows) {
+        const prevTs = parseIal(prevRow.ial).updated || prevRow.updated || "";
+        if (prevRow.id && prevTs) {
+          prevUpdatedById.set(prevRow.id, prevTs);
+        }
+      }
+
       const rows = filterOutDeletedRows(rawFetched, this.getActiveDeletedIds());
       const reconciledDocIds = new Set(sqlRows.map((r) => r.id));
-      this.rawRows = applyPendingAttrOverrides(rows, this.pendingAttrOverrides, {
+      const nextRows = applyPendingAttrOverrides(rows, this.pendingAttrOverrides, {
         canReconcileSql: !sqlError,
         reconciledDocIds,
       });
+
+      for (const row of nextRows) {
+        const prevTs = prevUpdatedById.get(row.id);
+        const nextTs = parseIal(row.ial).updated || row.updated || "";
+        if (prevTs && nextTs && prevTs !== nextTs) {
+          this.copyCachedMetaForUpdated(row.id, prevTs, nextTs);
+        }
+      }
+
+      this.rawRows = nextRows;
 
       // Validate current selection if notebook/folder disappeared
       this.validateSelection(nbs, rows);
@@ -768,8 +847,20 @@ export class NavigatorStore {
       nextCollapsed.delete(ancId);
     }
 
+    const scopeCollapseKey = doc.parentDocId
+      ? `root:${doc.parentDocId}`
+      : `root:nb:${doc.notebookId}`;
+    const patch: Partial<NavigatorConfig> = {};
     if (nextCollapsed.size !== this.config.collapsedIds.length) {
-      this.updateConfig({ collapsedIds: Array.from(nextCollapsed) });
+      patch.collapsedIds = Array.from(nextCollapsed);
+    }
+    if (this.config.collapsedListGroupIds.includes(scopeCollapseKey)) {
+      patch.collapsedListGroupIds = this.config.collapsedListGroupIds.filter(
+        (id) => id !== scopeCollapseKey
+      );
+    }
+    if (Object.keys(patch).length > 0) {
+      this.updateConfig(patch);
     }
 
     if (doc.parentDocId) {
@@ -792,17 +883,24 @@ export class NavigatorStore {
     if (this.isSinglePaneActive && switchCompactToList) {
       this.mobileView = "list";
     }
+    this.revealPulse = { docId, seq: ++this.revealSeq };
     void this.ensureVisibleMeta();
   }
 
   revealCurrentActiveDoc(): void {
     const docId =
-      this.activeDocId ||
       getActiveEditor(false)?.protyle?.block?.rootID ||
+      this.activeDocId ||
       "";
     if (!docId) {
       showMessage(this.t("noActiveDoc"), 2500, "info");
       return;
+    }
+    if (
+      this.searchQuery.trim() &&
+      !this.filteredResult.notes.some((n) => n.id === docId)
+    ) {
+      this.searchQuery = "";
     }
     this.revealDoc(docId, true);
   }
@@ -884,6 +982,19 @@ export class NavigatorStore {
     return this.hiddenNodeSet.has(nodeId);
   }
 
+  isFavorited(id: string): boolean {
+    return this.favoriteSet.has(id);
+  }
+
+  toggleFavorite(id: string): void {
+    if (!id) return;
+    const exists = this.favoriteSet.has(id);
+    const next = exists
+      ? this.config.favoriteIds.filter((item) => item !== id)
+      : [...this.config.favoriteIds, id];
+    this.updateConfig({ favoriteIds: next });
+  }
+
   toggleHideNode(nodeId: string): void {
     const next = new Set(this.config.hiddenNodeIds);
     if (next.has(nodeId)) {
@@ -907,59 +1018,32 @@ export class NavigatorStore {
   }
 
   setCurrentAppearancePatch(patch: Partial<FolderAppearanceOverride>): void {
-    const scopeKey = this.currentScopeKey;
-    if (scopeKey) {
-      const nextMap = { ...this.config.folderAppearances };
-      nextMap[scopeKey] = { ...(nextMap[scopeKey] ?? {}), ...patch };
-      this.updateConfig({ folderAppearances: nextMap });
-    } else {
-      const globalPatch: Partial<NavigatorConfig> = {};
-      if (patch.mode !== undefined) globalPatch.listMode = patch.mode;
-      if (patch.titleRows !== undefined) globalPatch.fileNameRows = patch.titleRows;
-      if (patch.previewRows !== undefined) globalPatch.previewRows = patch.previewRows;
-      if (patch.textCount !== undefined) globalPatch.textCountDisplay = patch.textCount;
-      this.updateConfig(globalPatch);
+    const globalPatch: Partial<NavigatorConfig> = {};
+    if (patch.mode !== undefined) globalPatch.listMode = patch.mode;
+    if (patch.titleRows !== undefined) globalPatch.fileNameRows = patch.titleRows;
+    if (patch.previewRows !== undefined) globalPatch.previewRows = patch.previewRows;
+    if (patch.textCount !== undefined) globalPatch.textCountDisplay = patch.textCount;
+    if (Object.keys(this.config.folderAppearances).length > 0) {
+      globalPatch.folderAppearances = {};
     }
+    this.updateConfig(globalPatch);
     void this.ensureVisibleMeta();
   }
 
   resetCurrentAppearance(): void {
-    const scopeKey = this.currentScopeKey;
-    if (scopeKey) {
-      if (!this.config.folderAppearances[scopeKey]) return;
-      const nextMap = { ...this.config.folderAppearances };
-      delete nextMap[scopeKey];
-      this.updateConfig({ folderAppearances: nextMap });
-    } else {
-      this.updateConfig({
-        listMode: DEFAULT_CONFIG.listMode,
-        fileNameRows: DEFAULT_CONFIG.fileNameRows,
-        previewRows: DEFAULT_CONFIG.previewRows,
-        textCountDisplay: DEFAULT_CONFIG.textCountDisplay,
-      });
-    }
+    this.updateConfig({
+      listMode: DEFAULT_CONFIG.listMode,
+      fileNameRows: DEFAULT_CONFIG.fileNameRows,
+      previewRows: DEFAULT_CONFIG.previewRows,
+      textCountDisplay: DEFAULT_CONFIG.textCountDisplay,
+      folderAppearances: {},
+    });
     void this.ensureVisibleMeta();
   }
 
   resetSubfolderAppearances(): void {
-    const sel = this.selection;
-    if (sel.kind !== "notebook" && sel.kind !== "folder") return;
-
-    const nextMap = { ...this.config.folderAppearances };
-    let changed = false;
-
-    for (const doc of this.docs) {
-      if (doc.notebookId !== sel.notebookId) continue;
-      const isDescendant =
-        sel.kind === "notebook" ? true : doc.ancestorIds.includes(sel.docId);
-      if (isDescendant && nextMap[doc.id]) {
-        delete nextMap[doc.id];
-        changed = true;
-      }
-    }
-
-    if (changed) {
-      this.updateConfig({ folderAppearances: nextMap });
+    if (Object.keys(this.config.folderAppearances).length > 0) {
+      this.updateConfig({ folderAppearances: {} });
       void this.ensureVisibleMeta();
     }
   }
@@ -1020,9 +1104,29 @@ export class NavigatorStore {
     this.updateConfig({ featureImageSize });
   }
 
+  toggleNavToolbarButton(key: keyof NavToolbarButtonsConfig): void {
+    this.updateConfig({
+      navToolbarButtons: {
+        ...this.config.navToolbarButtons,
+        [key]: !this.config.navToolbarButtons[key],
+      },
+    });
+  }
+
+  toggleListToolbarButton(key: keyof ListToolbarButtonsConfig): void {
+    this.updateConfig({
+      listToolbarButtons: {
+        ...this.config.listToolbarButtons,
+        [key]: !this.config.listToolbarButtons[key],
+      },
+    });
+  }
+
   resetConfig(): void {
     this.updateConfig({
       ...DEFAULT_CONFIG,
+      navToolbarButtons: { ...DEFAULT_CONFIG.navToolbarButtons },
+      listToolbarButtons: { ...DEFAULT_CONFIG.listToolbarButtons },
       collapsedIds: this.config.collapsedIds,
       collapsedListGroupIds: this.config.collapsedListGroupIds,
     });

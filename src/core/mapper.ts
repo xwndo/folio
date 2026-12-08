@@ -482,26 +482,34 @@ export function compareDocs(a: DocItem, b: DocItem, sortBy: SortOrder, pinFirst 
     return a.isPinned ? -1 : 1;
   }
 
+  let cmp = 0;
   switch (sortBy) {
     case "updated-desc":
-      return (b.updated || "").localeCompare(a.updated || "");
+      cmp = (b.updated || "").localeCompare(a.updated || "");
+      break;
     case "updated-asc":
-      return (a.updated || "").localeCompare(b.updated || "");
+      cmp = (a.updated || "").localeCompare(b.updated || "");
+      break;
     case "created-desc":
-      return (b.created || "").localeCompare(a.created || "");
+      cmp = (b.created || "").localeCompare(a.created || "");
+      break;
     case "created-asc":
-      return (a.created || "").localeCompare(b.created || "");
+      cmp = (a.created || "").localeCompare(b.created || "");
+      break;
     case "title-asc":
-      return (a.title || "").localeCompare(b.title || "", "zh-CN", {
+      cmp = (a.title || "").localeCompare(b.title || "", "zh-CN", {
         numeric: true,
         sensitivity: "base",
       });
+      break;
     case "title-desc":
-      return (b.title || "").localeCompare(a.title || "", "zh-CN", {
+      cmp = (b.title || "").localeCompare(a.title || "", "zh-CN", {
         numeric: true,
         sensitivity: "base",
       });
+      break;
   }
+  return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
 }
 
 export function getNotesForSelection(
@@ -511,6 +519,7 @@ export function getNotesForSelection(
     includeSubdocs: boolean;
     searchQuery: string;
     sortBy: SortOrder;
+    favoriteIds?: Set<string>;
   }
 ): { notes: DocItem[]; folderNote: DocItem | null } {
   let folderNote: DocItem | null = null;
@@ -529,6 +538,19 @@ export function getNotesForSelection(
         .sort((a, b) => b.updated.localeCompare(a.updated))
         .slice(0, 100);
       break;
+    case "favorites": {
+      const favSet = options.favoriteIds ?? new Set<string>();
+      scoped =
+        favSet.size === 0
+          ? []
+          : docs.filter(
+              (doc) =>
+                favSet.has(doc.id) ||
+                favSet.has(`nb:${doc.notebookId}`) ||
+                doc.ancestorIds.some((ancId) => favSet.has(ancId))
+            );
+      break;
+    }
     case "untagged":
       scoped = docs.filter((doc) => doc.tags.length === 0);
       break;
@@ -600,6 +622,7 @@ export function getGroupedNotesForSelection(
     navSortBy?: NavSortOrder;
     hiddenNodeIds?: Set<string>;
     showHiddenItems?: boolean;
+    favoriteIds?: string[];
   }
 ): {
   directNotes: DocItem[];
@@ -608,7 +631,9 @@ export function getGroupedNotesForSelection(
   totalCount: number;
 } {
   if (
+    selection.kind !== "all" &&
     selection.kind !== "workspace" &&
+    selection.kind !== "favorites" &&
     selection.kind !== "notebook" &&
     selection.kind !== "folder"
   ) {
@@ -708,7 +733,7 @@ export function getGroupedNotesForSelection(
     return { directNotes, groups, totalCount, latestUpdated };
   }
 
-  if (selection.kind === "workspace") {
+  if (selection.kind === "all" || selection.kind === "workspace") {
     const showHidden = options.showHiddenItems ?? true;
     const hiddenSet = options.hiddenNodeIds;
     const sourceNotebooks: SiyuanNotebook[] =
@@ -798,6 +823,101 @@ export function getGroupedNotesForSelection(
       folderNote: null,
       totalCount,
     };
+  }
+
+  if (selection.kind === "favorites") {
+    const favOrder = Array.from(new Set(options.favoriteIds ?? []));
+    if (favOrder.length === 0) {
+      return { directNotes: [], groups: [], folderNote: null, totalCount: 0 };
+    }
+
+    const showHidden = options.showHiddenItems ?? true;
+    const hiddenSet = options.hiddenNodeIds;
+    const docById = new Map<string, DocItem>();
+    for (const doc of docs) {
+      if (doc.id && !docById.has(doc.id)) {
+        docById.set(doc.id, doc);
+      }
+    }
+
+    const nbById = new Map<string, SiyuanNotebook>();
+    for (const nb of options.notebooks ?? []) {
+      if (nb && nb.id && !nb.closed && !nbById.has(nb.id)) {
+        nbById.set(nb.id, nb);
+      }
+    }
+
+    const directNotes: DocItem[] = [];
+    const groups: NoteFolderGroup[] = [];
+    const seenGroupIds = new Set<string>();
+    const seenDirectIds = new Set<string>();
+    let totalCount = 0;
+
+    for (const favId of favOrder) {
+      if (favId.startsWith("nb:")) {
+        const nbId = favId.slice(3);
+        const nb = nbById.get(nbId);
+        if (!nb || (!showHidden && hiddenSet?.has(favId)) || seenGroupIds.has(favId)) continue;
+        seenGroupIds.add(favId);
+
+        const nbRes = buildNotebookGrouped(nb.id, null);
+        if (query && nbRes.totalCount === 0 && !nb.name.toLowerCase().includes(query)) {
+          continue;
+        }
+        const syntheticNbDoc: DocItem = {
+          id: favId,
+          notebookId: nb.id,
+          path: "/",
+          hpath: "/",
+          title: nb.name,
+          parentDocId: null,
+          ancestorIds: [],
+          depth: 0,
+          tags: [],
+          created: "",
+          updated: nbRes.latestUpdated,
+          icon: formatSiyuanIcon(nb.icon),
+          isPinned: false,
+          isExplicitFolder: true,
+          subFileCount: nbRes.directNotes.length + nbRes.groups.length,
+        };
+        groups.push({
+          folder: syntheticNbDoc,
+          notes: nbRes.directNotes,
+          subgroups: nbRes.groups,
+          totalNoteCount: nbRes.totalCount,
+        });
+        totalCount += nbRes.totalCount;
+        continue;
+      }
+
+      const doc = docById.get(favId);
+      if (!doc) continue;
+      if (doc.subFileCount > 0 || doc.isExplicitFolder) {
+        if ((!showHidden && hiddenSet?.has(doc.id)) || seenGroupIds.has(doc.id)) continue;
+        seenGroupIds.add(doc.id);
+
+        const folderRes = buildNotebookGrouped(doc.notebookId, doc.id);
+        if (query && folderRes.totalCount === 0 && !doc.title.toLowerCase().includes(query)) {
+          continue;
+        }
+        groups.push({
+          folder: doc,
+          notes: folderRes.directNotes,
+          subgroups: folderRes.groups,
+          totalNoteCount: folderRes.totalCount,
+        });
+        totalCount += folderRes.totalCount;
+      } else if (!seenDirectIds.has(doc.id) && matchesDocSearch(doc, query)) {
+        seenDirectIds.add(doc.id);
+        directNotes.push(doc);
+      }
+    }
+
+    directNotes.sort((a, b) => compareDocs(a, b, options.sortBy, true));
+    totalCount += directNotes.length;
+
+    return { directNotes, groups, folderNote: null, totalCount };
   }
 
   const notebookId = selection.notebookId;
@@ -1051,7 +1171,7 @@ export function groupNotesByDate(
 
 export function resolveFolderAppearance(
   config: NavigatorConfig,
-  scopeKey: string | null
+  _scopeKey: string | null = null
 ): {
   mode: ListDensityMode;
   titleRows: 1 | 2 | 3;
@@ -1059,19 +1179,12 @@ export function resolveFolderAppearance(
   textCount: TextCountDisplay;
   hasOverride: boolean;
 } {
-  const override = scopeKey ? config.folderAppearances[scopeKey] : undefined;
   return {
-    mode: override?.mode ?? config.listMode,
-    titleRows: override?.titleRows ?? config.fileNameRows,
-    previewRows: override?.previewRows ?? config.previewRows,
-    textCount: override?.textCount ?? config.textCountDisplay,
-    hasOverride: Boolean(
-      override &&
-        (override.mode !== undefined ||
-          override.titleRows !== undefined ||
-          override.previewRows !== undefined ||
-          override.textCount !== undefined)
-    ),
+    mode: config.listMode,
+    titleRows: config.fileNameRows,
+    previewRows: config.previewRows,
+    textCount: config.textCountDisplay,
+    hasOverride: false,
   };
 }
 

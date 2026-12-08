@@ -6,7 +6,9 @@
     openAppearanceMenu,
     openFolderNodeContextMenu,
     openSortMenu,
+    scrollChildIntoView,
   } from "../core/actions";
+  import { LIST_TOOLBAR_ICON_PATHS } from "../core/toolbarIcons";
   import type { NavigatorStore } from "../core/store.svelte";
   import type { DragPayload } from "../core/types";
 
@@ -20,6 +22,20 @@
   let searchInputEl: HTMLInputElement | undefined = $state();
   let isRootGroupDragOver = $state(false);
   let directForceExpanded = $derived(Boolean(store.searchQuery.trim()));
+
+  $effect(() => {
+    const req = store.revealPulse;
+    if (!req || !listContainerEl) return;
+    const targetId = req.docId;
+    void tick().then(() => {
+      const card = listContainerEl?.querySelector(
+        `.nn-note-card[data-doc-id="${CSS.escape(targetId)}"]`
+      ) as HTMLElement | null;
+      scrollChildIntoView(listContainerEl, card, {
+        behavior: "auto",
+      });
+    });
+  });
   let isDirectGroupCollapsed = $derived(
     !directForceExpanded &&
       Boolean(
@@ -145,20 +161,22 @@
     </div>
 
     <div class="nn-header-actions">
-      <button
-        type="button"
-        class="nn-icon-btn"
-        class:is-toggled={store.config.showSearchBar}
-        title={store.t("toggleSearch")}
-        aria-label={store.t("toggleSearch")}
-        onclick={() => void handleToggleSearch()}
-      >
-        <svg viewBox="0 0 16 16" width="14" height="14">
-          <path fill="currentColor" d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.75.75 0 0 1-1.06 1.06l-3.04-3.04ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" />
-        </svg>
-      </button>
+      {#if store.config.listToolbarButtons.search}
+        <button
+          type="button"
+          class="nn-icon-btn"
+          class:is-toggled={store.config.showSearchBar}
+          title={store.t("toggleSearch")}
+          aria-label={store.t("toggleSearch")}
+          onclick={() => void handleToggleSearch()}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14">
+            <path fill="currentColor" d={LIST_TOOLBAR_ICON_PATHS.search} />
+          </svg>
+        </button>
+      {/if}
 
-      {#if store.selection.kind === "notebook" || store.selection.kind === "folder"}
+      {#if store.config.listToolbarButtons.groupBySubfolder}
         <button
           type="button"
           class="nn-icon-btn"
@@ -168,49 +186,55 @@
           onclick={() => store.toggleGroupBySubfolder()}
         >
           <svg viewBox="0 0 16 16" width="14" height="14">
-            <path fill="currentColor" d="M8 1.5 1.75 4.75 8 8l6.25-3.25L8 1.5ZM2.56 7.45 1.75 7.88 8 11.12l6.25-3.24-.81-.43L8 10.27 2.56 7.45Zm0 3-.81.43L8 14.12l6.25-3.24-.81-.43L8 13.27l-5.44-2.82Z" />
+            <path fill="currentColor" d={LIST_TOOLBAR_ICON_PATHS.groupBySubfolder} />
           </svg>
         </button>
       {/if}
 
-      <button
-        type="button"
-        class="nn-icon-btn"
-        title={store.t("sortBy")}
-        aria-label={store.t("sortBy")}
-        onclick={(e) => openSortMenu(store, e.currentTarget, e)}
-      >
-        <svg viewBox="0 0 16 16" width="14" height="14">
-          <path fill="currentColor" d="M4.75 2a.75.75 0 0 1 .75.75v8.69l1.72-1.72a.75.75 0 1 1 1.06 1.06l-3 3a.75.75 0 0 1-1.06 0l-3-3a.75.75 0 0 1 1.06-1.06L4 11.44V2.75A.75.75 0 0 1 4.75 2Zm4.5 2a.75.75 0 0 1 .75-.75h4.25a.75.75 0 0 1 0 1.5H10a.75.75 0 0 1-.75-.75Zm0 3.75A.75.75 0 0 1 10 7h3.25a.75.75 0 0 1 0 1.5H10a.75.75 0 0 1-.75-.75Zm0 3.75a.75.75 0 0 1 .75-.75h2.25a.75.75 0 0 1 0 1.5H10a.75.75 0 0 1-.75-.75Z" />
-        </svg>
-      </button>
+      {#if store.config.listToolbarButtons.sort}
+        <button
+          type="button"
+          class="nn-icon-btn"
+          title={store.t("sortBy")}
+          aria-label={store.t("sortBy")}
+          onclick={(e) => openSortMenu(store, e.currentTarget, e)}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14">
+            <path fill="currentColor" d={LIST_TOOLBAR_ICON_PATHS.sort} />
+          </svg>
+        </button>
+      {/if}
 
-      <button
-        type="button"
-        class="nn-icon-btn"
-        class:is-toggled={store.effectiveAppearance.hasOverride}
-        title={store.t("appearanceMenu")}
-        aria-label={store.t("appearanceMenu")}
-        onclick={(e) => openAppearanceMenu(store, e.currentTarget, e)}
-      >
-        <svg viewBox="0 0 16 16" width="14" height="14">
-          <path fill="currentColor" d="M8 1.5a6.5 6.5 0 0 0-6.5 6.5c0 2.38 1.65 4 3.55 4 .86 0 1.35.42 1.35 1 0 .35-.15.63-.15.9 0 .45.38.6.85.6A6.5 6.5 0 0 0 14.5 8 6.5 6.5 0 0 0 8 1.5ZM4.75 7.75a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm2.25-2.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm3.25.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm1.25 3a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z" />
-        </svg>
-      </button>
+      {#if store.config.listToolbarButtons.appearance}
+        <button
+          type="button"
+          class="nn-icon-btn"
+          class:is-toggled={store.effectiveAppearance.hasOverride}
+          title={store.t("appearanceMenu")}
+          aria-label={store.t("appearanceMenu")}
+          onclick={(e) => openAppearanceMenu(store, e.currentTarget, e)}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14">
+            <path fill="currentColor" d={LIST_TOOLBAR_ICON_PATHS.appearance} />
+          </svg>
+        </button>
+      {/if}
 
-      <button
-        type="button"
-        class="nn-icon-btn"
-        title={store.t("newNote")}
-        aria-label={store.t("newNote")}
-        onclick={() => void store.createNote()}
-      >
-        <svg viewBox="0 0 16 16" width="14" height="14">
-          <path fill="currentColor" d="M12.146 1.854a1.5 1.5 0 0 1 2.121 2.121l-5.75 5.75a.75.75 0 0 1-.31.186l-2.25.75a.75.75 0 0 1-.949-.948l.75-2.25a.75.75 0 0 1 .186-.31l5.75-5.75ZM3.5 3.5A1.5 1.5 0 0 0 2 5v7.5A1.5 1.5 0 0 0 3.5 14H11a1.5 1.5 0 0 0 1.5-1.5V9a.75.75 0 0 1 1.5 0v3.5a3 3 0 0 1-3 3H3.5a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3H7a.75.75 0 0 1 0 1.5H3.5Z" />
-        </svg>
-      </button>
+      {#if store.config.listToolbarButtons.newNote}
+        <button
+          type="button"
+          class="nn-icon-btn"
+          title={store.t("newNote")}
+          aria-label={store.t("newNote")}
+          onclick={() => void store.createNote()}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14">
+            <path fill="currentColor" d={LIST_TOOLBAR_ICON_PATHS.newNote} />
+          </svg>
+        </button>
+      {/if}
 
-      {#if !store.isSinglePaneActive}
+      {#if store.config.listToolbarButtons.minimizeDock && !store.isSinglePaneActive}
         <button
           type="button"
           class="nn-icon-btn"
@@ -219,7 +243,7 @@
           onclick={() => store.minimizeDock()}
         >
           <svg viewBox="0 0 16 16" width="14" height="14">
-            <path fill="currentColor" d="M3 8a.75.75 0 0 1 .75-.75h8.5a.75.75 0 0 1 0 1.5h-8.5A.75.75 0 0 1 3 8Z" />
+            <path fill="currentColor" d={LIST_TOOLBAR_ICON_PATHS.minimizeDock} />
           </svg>
         </button>
       {/if}
@@ -305,7 +329,11 @@
     {:else if store.isGroupedView && store.groupedResult}
       {#if store.groupedResult.directNotes.length === 0 && store.groupedResult.groups.length === 0}
         <div class="nn-state-box">
-          {store.searchQuery.trim() ? store.t("emptySearch") : store.t("emptyList")}
+          {store.searchQuery.trim()
+            ? store.t("emptySearch")
+            : store.selection.kind === "favorites"
+              ? store.t("emptyFavorites")
+              : store.t("emptyList")}
         </div>
       {:else}
         {#if store.groupedResult.directNotes.length > 0}
@@ -337,6 +365,10 @@
               >
                 {#if scopeNode?.icon.type === "emoji"}
                   <span class="nn-emoji-icon">{scopeNode.icon.value}</span>
+                {:else if store.selection.kind === "favorites"}
+                  <svg viewBox="0 0 16 16" width="13" height="13">
+                    <path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z" />
+                  </svg>
                 {:else if scopeNode?.kind === "notebook"}
                   <svg viewBox="0 0 16 16" width="13" height="13">
                     <path fill="currentColor" d="M3 2.5A1.5 1.5 0 0 1 4.5 1h7.75A1.75 1.75 0 0 1 14 2.75v10.5A1.75 1.75 0 0 1 12.25 15H4.5A1.5 1.5 0 0 1 3 13.5v-11Zm1.5 0v11h7.75a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25H4.5ZM6 5h5v1.25H6V5Zm0 2.75h5V9H6V7.75Z" />
@@ -401,7 +433,11 @@
     {:else if store.isDateGroupedView}
       {#if store.dateGroups.length === 0}
         <div class="nn-state-box">
-          {store.searchQuery.trim() ? store.t("emptySearch") : store.t("emptyList")}
+          {store.searchQuery.trim()
+            ? store.t("emptySearch")
+            : store.selection.kind === "favorites"
+              ? store.t("emptyFavorites")
+              : store.t("emptyList")}
         </div>
       {:else}
         {#each store.dateGroups as dGroup (dGroup.key)}
@@ -421,7 +457,11 @@
       {/if}
     {:else if store.filteredResult.notes.length === 0}
       <div class="nn-state-box">
-        {store.searchQuery.trim() ? store.t("emptySearch") : store.t("emptyList")}
+        {store.searchQuery.trim()
+          ? store.t("emptySearch")
+          : store.selection.kind === "favorites"
+            ? store.t("emptyFavorites")
+            : store.t("emptyList")}
       </div>
     {:else}
       {#each store.filteredResult.notes as doc (doc.id)}

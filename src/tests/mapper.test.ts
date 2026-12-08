@@ -589,14 +589,14 @@ describe("getGroupedNotesForSelection & flattenVisibleGroupedNotes", () => {
     expect(groups.map((g) => g.key)).toEqual(["pinned", "today", "yesterday", "last7", "2026-09"]);
   });
 
-  it("resolves per-folder appearance overrides, date filter, hidden items & text stats", () => {
+  it("resolves global appearance consistently across scopes, plus date filter, hidden items & text stats", () => {
     const cfg = {
       ...DEFAULT_CONFIG,
-      listMode: "standard" as const,
-      fileNameRows: 1 as const,
-      textCountDisplay: "chars" as const,
+      listMode: "compact" as const,
+      fileNameRows: 2 as const,
+      textCountDisplay: "words" as const,
       folderAppearances: {
-        "doc-folder": { mode: "compact" as const, titleRows: 2 as const, textCount: "words" as const },
+        "doc-folder": { mode: "standard" as const, titleRows: 1 as const, textCount: "chars" as const },
       },
     };
     expect(resolveFolderAppearance(cfg, "doc-folder")).toEqual({
@@ -604,13 +604,13 @@ describe("getGroupedNotesForSelection & flattenVisibleGroupedNotes", () => {
       titleRows: 2,
       previewRows: 2,
       textCount: "words",
-      hasOverride: true,
+      hasOverride: false,
     });
     expect(resolveFolderAppearance(cfg, "other")).toEqual({
-      mode: "standard",
-      titleRows: 1,
+      mode: "compact",
+      titleRows: 2,
       previewRows: 2,
-      textCount: "chars",
+      textCount: "words",
       hasOverride: false,
     });
 
@@ -1011,6 +1011,15 @@ describe("file tree fallback mapping", () => {
     expect(grouped.groups[0].subgroups[0].notes.map((n) => n.id)).toEqual(["c1"]);
     expect(grouped.groups[1].notes.map((n) => n.id)).toEqual(["r2"]);
 
+    const groupedAll = getGroupedNotesForSelection(docs, { kind: "all" }, {
+      searchQuery: "",
+      sortBy: "updated-desc",
+      notebooks,
+      navSortBy: "custom",
+    });
+    expect(groupedAll.totalCount).toBe(2);
+    expect(groupedAll.groups.map((g) => g.folder.id)).toEqual(["nb:nb-1", "nb:nb-2"]);
+
     const flat = getNotesForSelection(docs, { kind: "workspace" }, {
       includeSubdocs: false,
       searchQuery: "",
@@ -1115,5 +1124,99 @@ describe("file tree fallback mapping", () => {
     });
     expect(overrides.size).toBe(0);
     expect(buildDocItems(finalRows)[0].isPinned).toBe(true);
+  });
+
+  it("filters and groups favorited documents, folders, and notebooks", () => {
+    const notebooks: SiyuanNotebook[] = [
+      { id: "nb-1", name: "Work", icon: "", sort: 0, closed: false },
+      { id: "nb-2", name: "Personal", icon: "", sort: 1, closed: false },
+    ];
+    const docs = buildDocItems([
+      {
+        id: "f1",
+        box: "nb-1",
+        path: "/f1.sy",
+        hpath: "/Projects",
+        content: "Projects",
+        created: "20261208080000",
+        updated: "20261208080000",
+      },
+      {
+        id: "n1",
+        box: "nb-1",
+        path: "/f1/n1.sy",
+        hpath: "/Projects/Spec",
+        content: "Spec",
+        created: "20261208090000",
+        updated: "20261208090000",
+      },
+      {
+        id: "n2",
+        box: "nb-2",
+        path: "/n2.sy",
+        hpath: "/QuickNote",
+        content: "QuickNote",
+        created: "20261208100000",
+        updated: "20261208100000",
+      },
+      {
+        id: "n3",
+        box: "nb-2",
+        path: "/n3.sy",
+        hpath: "/Other",
+        content: "Other",
+        created: "20261208070000",
+        updated: "20261208070000",
+      },
+    ]);
+
+    const favSet = new Set(["f1", "n2"]);
+    const flat = getNotesForSelection(docs, { kind: "favorites" }, {
+      includeSubdocs: false,
+      searchQuery: "",
+      sortBy: "updated-desc",
+      favoriteIds: favSet,
+    });
+    expect(flat.notes.map((n) => n.id)).toEqual(["n2", "n1", "f1"]);
+
+    const grouped = getGroupedNotesForSelection(docs, { kind: "favorites" }, {
+      searchQuery: "",
+      sortBy: "updated-desc",
+      notebooks,
+      favoriteIds: ["f1", "n2"],
+    });
+    expect(grouped.directNotes.map((n) => n.id)).toEqual(["n2"]);
+    expect(grouped.groups.map((g) => g.folder.id)).toEqual(["f1"]);
+    expect(grouped.groups[0].notes.map((n) => n.id)).toEqual(["n1"]);
+    expect(grouped.totalCount).toBe(2);
+  });
+
+  it("uses deterministic document id tie-breaking when timestamps are equal", () => {
+    const docs = buildDocItems([
+      {
+        id: "b-doc",
+        box: "nb-1",
+        path: "/b.sy",
+        hpath: "/Same",
+        content: "Same",
+        created: "20261208101400",
+        updated: "20261208101400",
+      },
+      {
+        id: "a-doc",
+        box: "nb-1",
+        path: "/a.sy",
+        hpath: "/Same",
+        content: "Same",
+        created: "20261208101400",
+        updated: "20261208101400",
+      },
+    ]);
+    const res = getNotesForSelection(docs, { kind: "all" }, {
+      includeSubdocs: false,
+      searchQuery: "",
+      sortBy: "updated-desc",
+    });
+    expect(res.notes.map((n) => n.id)).toEqual(["a-doc", "b-doc"]);
   });
 });

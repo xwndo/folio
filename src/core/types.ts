@@ -105,6 +105,7 @@ export type SelectionTarget =
   | { kind: "workspace" }
   | { kind: "pinned" }
   | { kind: "recent" }
+  | { kind: "favorites" }
   | { kind: "untagged" }
   | { kind: "date"; dateKey: string }
   | { kind: "notebook"; notebookId: string }
@@ -139,6 +140,25 @@ export interface FolderAppearanceOverride {
   titleRows?: 1 | 2 | 3;
   previewRows?: 1 | 2 | 3;
   textCount?: TextCountDisplay;
+}
+
+export interface NavToolbarButtonsConfig {
+  dualPane: boolean;
+  reveal: boolean;
+  expandCollapse: boolean;
+  hiddenItems: boolean;
+  calendar: boolean;
+  newFolder: boolean;
+  refresh: boolean;
+}
+
+export interface ListToolbarButtonsConfig {
+  search: boolean;
+  groupBySubfolder: boolean;
+  sort: boolean;
+  appearance: boolean;
+  newNote: boolean;
+  minimizeDock: boolean;
 }
 
 export interface NavigatorConfig {
@@ -189,6 +209,9 @@ export interface NavigatorConfig {
   folderAppearances: Record<string, FolderAppearanceOverride>;
   collapsedIds: string[];
   collapsedListGroupIds: string[];
+  favoriteIds: string[];
+  navToolbarButtons: NavToolbarButtonsConfig;
+  listToolbarButtons: ListToolbarButtonsConfig;
 }
 
 export interface DragPayload {
@@ -247,4 +270,22 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   folderAppearances: {},
   collapsedIds: [],
   collapsedListGroupIds: [],
+  favoriteIds: [],
+  navToolbarButtons: {
+    dualPane: true,
+    reveal: true,
+    expandCollapse: true,
+    hiddenItems: true,
+    calendar: true,
+    newFolder: true,
+    refresh: true,
+  },
+  listToolbarButtons: {
+    search: true,
+    groupBySubfolder: true,
+    sort: true,
+    appearance: true,
+    newNote: true,
+    minimizeDock: true,
+  },
 };

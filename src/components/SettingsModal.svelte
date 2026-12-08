@@ -1,7 +1,17 @@
 <script lang="ts">
-  import { showMessage } from "siyuan";
+  import { confirm, showMessage } from "siyuan";
+  import pluginMeta from "../../plugin.json";
+  import { promptRebuildIndex } from "../core/actions";
   import { FOLDER_COLOR_SWATCHES } from "../core/mapper";
+  import {
+    LIST_TOOLBAR_ICON_PATHS,
+    NAV_TOOLBAR_ICON_PATHS,
+  } from "../core/toolbarIcons";
   import type { NavigatorStore } from "../core/store.svelte";
+  import type {
+    ListToolbarButtonsConfig,
+    NavToolbarButtonsConfig,
+  } from "../core/types";
 
   interface Props {
     store: NavigatorStore;
@@ -9,12 +19,49 @@
 
   let { store }: Props = $props();
 
-  type TabId = "general" | "nav" | "list" | "cards";
+  type TabId =
+    | "general"
+    | "appearance"
+    | "nav"
+    | "list"
+    | "calendarTools"
+    | "about";
   let activeTab = $state<TabId>("general");
 
+  const NAV_TOOLBAR_OPTIONS: Array<{
+    key: keyof NavToolbarButtonsConfig;
+    labelKey: string;
+  }> = [
+    { key: "dualPane", labelKey: "toggleDualPane" },
+    { key: "reveal", labelKey: "revealActiveDoc" },
+    { key: "expandCollapse", labelKey: "collapseAll" },
+    { key: "hiddenItems", labelKey: "toggleHiddenItems" },
+    { key: "calendar", labelKey: "toggleCalendar" },
+    { key: "newFolder", labelKey: "newFolderBtn" },
+    { key: "refresh", labelKey: "refresh" },
+  ];
+
+  const LIST_TOOLBAR_OPTIONS: Array<{
+    key: keyof ListToolbarButtonsConfig;
+    labelKey: string;
+  }> = [
+    { key: "search", labelKey: "toggleSearch" },
+    { key: "groupBySubfolder", labelKey: "groupBySubfolder" },
+    { key: "sort", labelKey: "sortBy" },
+    { key: "appearance", labelKey: "appearanceMenu" },
+    { key: "newNote", labelKey: "newNote" },
+    { key: "minimizeDock", labelKey: "minimizeDock" },
+  ];
+
   function handleReset() {
-    store.resetConfig();
-    showMessage(store.t("settingResetDone"), 2000, "info");
+    confirm(
+      store.t("resetConfirmTitle"),
+      store.t("resetConfirmDesc"),
+      () => {
+        store.resetConfig();
+        showMessage(store.t("settingResetDone"), 2000, "info");
+      }
+    );
   }
 </script>
 
@@ -27,6 +74,14 @@
       onclick={() => (activeTab = "general")}
     >
       {store.t("settingsTabGeneral")}
+    </button>
+    <button
+      type="button"
+      class="nn-settings-tab"
+      class:is-active={activeTab === "appearance"}
+      onclick={() => (activeTab = "appearance")}
+    >
+      {store.t("settingsTabAppearance")}
     </button>
     <button
       type="button"
@@ -47,10 +102,18 @@
     <button
       type="button"
       class="nn-settings-tab"
-      class:is-active={activeTab === "cards"}
-      onclick={() => (activeTab = "cards")}
+      class:is-active={activeTab === "calendarTools"}
+      onclick={() => (activeTab = "calendarTools")}
     >
-      {store.t("settingsTabCards")}
+      {store.t("settingsTabCalendarTools")}
+    </button>
+    <button
+      type="button"
+      class="nn-settings-tab"
+      class:is-active={activeTab === "about"}
+      onclick={() => (activeTab = "about")}
+    >
+      {store.t("settingsTabAbout")}
     </button>
 
     <div class="nn-settings-sidebar-spacer"></div>
@@ -125,6 +188,44 @@
 
       <div class="nn-setting-row">
         <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingHideNotebookRootDoc")}</div>
+          <div class="nn-setting-desc">{store.t("settingHideNotebookRootDocDesc")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.hideNotebookRootDoc}
+          onchange={() => store.toggleViewOption("hideNotebookRootDoc")}
+        />
+      </div>
+    {:else if activeTab === "nav"}
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingToolbarButtons")}</div>
+          <div class="nn-setting-desc">{store.t("settingToolbarButtonsDesc")}</div>
+        </div>
+        <div class="nn-toolbar-btn-editor">
+          {#each NAV_TOOLBAR_OPTIONS as item (item.key)}
+            {@const enabled = store.config.navToolbarButtons[item.key]}
+            <button
+              type="button"
+              class="nn-toolbar-btn-chip"
+              class:is-active={enabled}
+              aria-pressed={enabled}
+              title={store.t(item.labelKey)}
+              aria-label={store.t(item.labelKey)}
+              onclick={() => store.toggleNavToolbarButton(item.key)}
+            >
+              <svg viewBox="0 0 16 16" width="15" height="15">
+                <path fill="currentColor" d={NAV_TOOLBAR_ICON_PATHS[item.key]} />
+              </svg>
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingShowShortcuts")}</div>
         </div>
         <input
@@ -158,7 +259,7 @@
           onchange={() => store.toggleViewOption("showUntagged")}
         />
       </div>
-    {:else if activeTab === "nav"}
+
       <div class="nn-setting-row">
         <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingRainbowMode")}</div>
@@ -247,21 +348,32 @@
         />
       </div>
 
+    {:else if activeTab === "list"}
       <div class="nn-setting-row">
         <div class="nn-setting-info">
-          <div class="nn-setting-title">{store.t("settingDesktopBg")}</div>
+          <div class="nn-setting-title">{store.t("settingToolbarButtons")}</div>
+          <div class="nn-setting-desc">{store.t("settingToolbarButtonsDesc")}</div>
         </div>
-        <select
-          class="b3-select"
-          value={store.config.desktopBackground}
-          onchange={(e) =>
-            store.setDesktopBackground(e.currentTarget.value as "separate" | "unified")}
-        >
-          <option value="separate">{store.t("bgSeparate")}</option>
-          <option value="unified">{store.t("bgUnified")}</option>
-        </select>
+        <div class="nn-toolbar-btn-editor">
+          {#each LIST_TOOLBAR_OPTIONS as item (item.key)}
+            {@const enabled = store.config.listToolbarButtons[item.key]}
+            <button
+              type="button"
+              class="nn-toolbar-btn-chip"
+              class:is-active={enabled}
+              aria-pressed={enabled}
+              title={store.t(item.labelKey)}
+              aria-label={store.t(item.labelKey)}
+              onclick={() => store.toggleListToolbarButton(item.key)}
+            >
+              <svg viewBox="0 0 16 16" width="15" height="15">
+                <path fill="currentColor" d={LIST_TOOLBAR_ICON_PATHS[item.key]} />
+              </svg>
+            </button>
+          {/each}
+        </div>
       </div>
-    {:else if activeTab === "list"}
+
       <div class="nn-setting-row">
         <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingListMode")}</div>
@@ -319,32 +431,6 @@
 
       <div class="nn-setting-row">
         <div class="nn-setting-info">
-          <div class="nn-setting-title">{store.t("settingHideNotebookRootDoc")}</div>
-          <div class="nn-setting-desc">{store.t("settingHideNotebookRootDocDesc")}</div>
-        </div>
-        <input
-          type="checkbox"
-          class="b3-switch"
-          checked={store.config.hideNotebookRootDoc}
-          onchange={() => store.toggleViewOption("hideNotebookRootDoc")}
-        />
-      </div>
-
-      <div class="nn-setting-row">
-        <div class="nn-setting-info">
-          <div class="nn-setting-title">{store.t("settingQuickActions")}</div>
-          <div class="nn-setting-desc">{store.t("settingQuickActionsDesc")}</div>
-        </div>
-        <input
-          type="checkbox"
-          class="b3-switch"
-          checked={store.config.showQuickActions}
-          onchange={() => store.toggleViewOption("showQuickActions")}
-        />
-      </div>
-
-      <div class="nn-setting-row">
-        <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingTaskProgress")}</div>
         </div>
         <input
@@ -354,7 +440,7 @@
           onchange={() => store.toggleViewOption("showTaskProgress")}
         />
       </div>
-    {:else if activeTab === "cards"}
+
       <div class="nn-setting-row">
         <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingTitleRows")}</div>
@@ -491,6 +577,22 @@
         />
       </div>
 
+    {:else if activeTab === "appearance"}
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingDesktopBg")}</div>
+        </div>
+        <select
+          class="b3-select"
+          value={store.config.desktopBackground}
+          onchange={(e) =>
+            store.setDesktopBackground(e.currentTarget.value as "separate" | "unified")}
+        >
+          <option value="separate">{store.t("bgSeparate")}</option>
+          <option value="unified">{store.t("bgUnified")}</option>
+        </select>
+      </div>
+
       <div class="nn-setting-row">
         <div class="nn-setting-info">
           <div class="nn-setting-title">
@@ -532,6 +634,97 @@
             ></button>
           {/each}
         </div>
+      </div>
+    {:else if activeTab === "calendarTools"}
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("toggleCalendar")}</div>
+          <div class="nn-setting-desc">{store.t("settingShowCalendarDesc")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showCalendar}
+          onchange={() => store.toggleCalendar()}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("toggleSearch")}</div>
+          <div class="nn-setting-desc">{store.t("settingShowSearchBarDesc")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.showSearchBar}
+          onchange={() => store.toggleSearchBar()}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingQuickTools")}</div>
+          <div class="nn-setting-desc">{store.t("settingQuickToolsDesc")}</div>
+        </div>
+        <div class="nn-tool-btn-row">
+          <button
+            type="button"
+            class="nn-tool-btn"
+            onclick={() => store.revealCurrentActiveDoc()}
+          >
+            {store.t("revealActiveDoc")}
+          </button>
+          <button
+            type="button"
+            class="nn-tool-btn"
+            onclick={() => void store.refresh(false)}
+          >
+            {store.t("refresh")}
+          </button>
+          <button
+            type="button"
+            class="nn-tool-btn"
+            onclick={() => promptRebuildIndex(store)}
+          >
+            {store.t("rebuildIndex")}
+          </button>
+        </div>
+      </div>
+    {:else if activeTab === "about"}
+      <div class="nn-about-hero">
+        <div class="nn-about-title">
+          {pluginMeta.displayName.default}（{pluginMeta.displayName.zh_CN}）
+        </div>
+        <div class="nn-about-desc">{store.t("aboutPluginDesc")}</div>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("aboutVersion")}</div>
+        </div>
+        <span class="nn-about-value">v{pluginMeta.version}</span>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("aboutAuthor")}</div>
+        </div>
+        <span class="nn-about-value">{pluginMeta.author}</span>
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("aboutRepo")}</div>
+        </div>
+        <a
+          class="nn-about-link"
+          href={pluginMeta.url}
+          target="_blank"
+          rel="noreferrer noopener"
+        >
+          {pluginMeta.url}
+        </a>
       </div>
     {/if}
   </div>
