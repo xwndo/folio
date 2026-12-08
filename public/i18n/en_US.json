@@ -143,6 +143,7 @@
   "settingLineHeightDesc": "Multiplier of the font size; applies to wrapped titles and previews",
   "settingListIndent": "List Hierarchy Indent",
   "settingListIndentDesc": "Indent step per level for folders and notes; set to 0 to disable",
+  "settingListIndentGuides": "Show List Indent Guides",
   "settingDesktopBg": "Pane Background Style",
   "bgSeparate": "Separate Surface",
   "bgUnified": "Unified Background",

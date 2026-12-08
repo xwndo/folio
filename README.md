@@ -4,7 +4,7 @@
 
 # Folio (书页) — 3-Pane Folder & Note Navigator for SiYuan Note
 
-[![Release](https://img.shields.io/badge/version-v0.4.6-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
+[![Release](https://img.shields.io/badge/version-v0.4.7-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
 [![License](https://img.shields.io/badge/license-MIT-059669?style=flat-square)](./LICENSE)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.0.0-6366f1?style=flat-square)](https://b3log.org/siyuan/)
 
@@ -60,7 +60,7 @@ While inspired by Notebook Navigator, Folio is built natively for SiYuan Note's 
 | :--- | :--- |
 | **General & Layout** | Horizontal/Vertical split orientation, single-pane narrow breakpoint, delete confirmation prompt |
 | **Navigation Appearance** | Shortcuts/Tags/Untagged toggles, rainbow color mode, indent guides, separate direct/total counts, item height (`24–36px`), font size (`11–16px`) & line spacing (`1.1–1.8x`) adjustment, background merge style |
-| **List & Grouping** | Standard/Compact density, font size (`11–16px`) & line spacing (`1.1–1.8x`) adjustment, folder/note hierarchy indent (`0–32px`), note grouping (`folder` / `date` / `none`), sticky headers, folder note banner, exclude notebook root placeholder doc, hover quick actions, task progress |
+| **List & Grouping** | Standard/Compact density, font size (`11–16px`) & line spacing (`1.1–1.8x`) adjustment, folder/note hierarchy indent (`0–32px`) with guide toggle, note grouping (`folder` / `date` / `none`), sticky headers, folder note banner, exclude notebook root placeholder doc, hover quick actions, task progress |
 | **Cards & Appearance** | Title & preview row limits (1–3), preview heading/code skip, feature image toggle & size (`48 / 64 / 80px`), character/word stats, UI scale (`85%–115%`), custom accent color, reset defaults |
 
 ---

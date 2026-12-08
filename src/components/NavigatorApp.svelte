@@ -66,6 +66,7 @@
       `--nn-list-font-size: ${store.config.listFontSize}px`,
       `--nn-list-line-height: ${store.config.listLineHeight}`,
       `--nn-list-indent: ${store.config.listIndent}px`,
+      `--nn-list-guide-display: ${store.config.listShowIndentGuides ? "block" : "none"}`,
       `--nn-preview-lines: ${store.effectiveAppearance.previewRows}`,
       `--nn-title-lines: ${store.effectiveAppearance.titleRows}`,
       `--nn-thumb-size: ${store.config.featureImageSize}px`,

@@ -4,7 +4,7 @@
 
 # 书页（Folio）— 思源笔记三分栏文件树与文档导航插件
 
-[![Release](https://img.shields.io/badge/version-v0.4.6-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
+[![Release](https://img.shields.io/badge/version-v0.4.7-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
 [![License](https://img.shields.io/badge/license-MIT-059669?style=flat-square)](./LICENSE)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.0.0-6366f1?style=flat-square)](https://b3log.org/siyuan/)
 
@@ -60,7 +60,7 @@
 | :--- | :--- |
 | **常规与布局** | 左右分栏 / 上下分栏排列方向、单栏切换像素阈值、删除文档前二次确认 |
 | **导航栏外观** | 快捷视图开关、标签树与未打标签开关、彩虹配色模式、缩进引导线、直接与总数分离计数、行高（`24~36px`）、字体大小（`11~16px`）与行距（`1.1~1.8` 倍）调节、双栏背景融合方式 |
-| **列表与分组** | 列表显示密度、字体大小（`11~16px`）与行距（`1.1~1.8` 倍）调节、文件夹与文档层级缩进（`0~32px`）、中栏分组方式（多级子目录 / 日期 / 不分组）、滚动吸顶分组标题、目录文档正文入口、排除笔记本同名顶层文档、卡片悬停快捷操作、待办进度 |
+| **列表与分组** | 列表显示密度、字体大小（`11~16px`）与行距（`1.1~1.8` 倍）调节、文件夹与文档层级缩进（`0~32px`）与引导线开关、中栏分组方式（多级子目录 / 日期 / 不分组）、滚动吸顶分组标题、目录文档正文入口、排除笔记本同名顶层文档、卡片悬停快捷操作、待办进度 |
 | **卡片与外观** | 标题与摘要行数（1~3 行）、摘要过滤规则、首图缩略图开关及尺寸（`48 / 64 / 80px`）、文本计数模式（字 / 词 / 关）、界面缩放（`85%~115%`）、自定义强调色与一键恢复默认 |
 
 ---

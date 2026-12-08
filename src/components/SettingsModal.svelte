@@ -495,6 +495,18 @@
 
       <div class="nn-setting-row">
         <div class="nn-setting-info">
+          <div class="nn-setting-title">{store.t("settingListIndentGuides")}</div>
+        </div>
+        <input
+          type="checkbox"
+          class="b3-switch"
+          checked={store.config.listShowIndentGuides}
+          onchange={() => store.toggleViewOption("listShowIndentGuides")}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingNoteGrouping")}</div>
         </div>
         <select

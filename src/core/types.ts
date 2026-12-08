@@ -177,6 +177,7 @@ export interface NavigatorConfig {
   listFontSize: number;
   listLineHeight: number;
   listIndent: number;
+  listShowIndentGuides: boolean;
   sortBy: SortOrder;
   navSortBy: NavSortOrder;
   showShortcutsSection: boolean;
@@ -244,6 +245,7 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   listFontSize: 13,
   listLineHeight: 1.4,
   listIndent: 16,
+  listShowIndentGuides: true,
   sortBy: "updated-desc",
   navSortBy: "custom",
   showShortcutsSection: true,

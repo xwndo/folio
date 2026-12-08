@@ -386,6 +386,10 @@ export class NavigatorStore {
       listFontSize: clampSetting(raw.listFontSize, DEFAULT_CONFIG.listFontSize, 11, 16),
       listLineHeight: clampSetting(raw.listLineHeight, DEFAULT_CONFIG.listLineHeight, 1.1, 1.8),
       listIndent: clampSetting(raw.listIndent, DEFAULT_CONFIG.listIndent, 0, 32),
+      listShowIndentGuides:
+        typeof raw.listShowIndentGuides === "boolean"
+          ? raw.listShowIndentGuides
+          : DEFAULT_CONFIG.listShowIndentGuides,
       navToolbarButtons: {
         ...DEFAULT_CONFIG.navToolbarButtons,
         ...(raw.navToolbarButtons && typeof raw.navToolbarButtons === "object"
@@ -1247,6 +1251,7 @@ export class NavigatorStore {
       | "skipHeadingsInPreview"
       | "skipCodeBlocksInPreview"
       | "showIndentGuides"
+      | "listShowIndentGuides"
       | "showNoteCount"
       | "separateNoteCounts"
       | "showShortcutsSection"

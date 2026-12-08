@@ -143,6 +143,7 @@
   "settingLineHeightDesc": "按字号倍数计算，影响标题与摘要的换行间距",
   "settingListIndent": "列表层级缩进",
   "settingListIndentDesc": "文件夹与文档每级向左递进的宽度，设为 0 可关闭缩进",
+  "settingListIndentGuides": "显示列表缩进引导线",
   "settingDesktopBg": "双栏背景融合方式",
   "bgSeparate": "左右分区底色",
   "bgUnified": "统一背景色",

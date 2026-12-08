@@ -956,6 +956,7 @@
 
 .nn-group-body.nn-group-nested::before {
   content: "";
+  display: var(--nn-list-guide-display, block);
   position: absolute;
   top: 0;
   bottom: 0;
