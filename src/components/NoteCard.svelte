@@ -128,7 +128,7 @@
           {/if}
         </span>
 
-        {#if store.config.showQuickActions}
+        {#if !isCompact && store.config.showQuickActions}
           <span class="nn-quick-actions">
             <button
               type="button"
@@ -173,10 +173,6 @@
               </svg>
             </button>
           </span>
-        {/if}
-
-        {#if isCompact && store.config.showDate && dateLabel}
-          <span class="nn-card-date">{dateLabel}</span>
         {/if}
 
         {#if doc.subFileCount > 0}
