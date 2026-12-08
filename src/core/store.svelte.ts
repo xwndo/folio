@@ -385,6 +385,7 @@ export class NavigatorStore {
       navLineHeight: clampSetting(raw.navLineHeight, DEFAULT_CONFIG.navLineHeight, 1.1, 1.8),
       listFontSize: clampSetting(raw.listFontSize, DEFAULT_CONFIG.listFontSize, 11, 16),
       listLineHeight: clampSetting(raw.listLineHeight, DEFAULT_CONFIG.listLineHeight, 1.1, 1.8),
+      listIndent: clampSetting(raw.listIndent, DEFAULT_CONFIG.listIndent, 0, 32),
       navToolbarButtons: {
         ...DEFAULT_CONFIG.navToolbarButtons,
         ...(raw.navToolbarButtons && typeof raw.navToolbarButtons === "object"

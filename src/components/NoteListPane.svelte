@@ -427,7 +427,7 @@
           </div>
         {/if}
         {#each store.groupedResult.groups as group (group.folder.id)}
-          <NoteGroupSection {store} {group} depth={0} />
+          <NoteGroupSection {store} {group} depth={1} />
         {/each}
       {/if}
     {:else if store.isDateGroupedView}

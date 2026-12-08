@@ -113,7 +113,11 @@
   }
 </script>
 
-<div class="nn-group-section" class:is-nested={depth > 0}>
+<div
+  class="nn-group-section"
+  class:is-nested={depth > 0}
+  style="--nn-group-depth: {depth}"
+>
   <div
     class="nn-group-header"
     class:is-drag-over={isDragOver}

@@ -141,6 +141,8 @@
   "settingListFontSize": "Note List Font Size",
   "settingListLineHeight": "Note List Line Spacing",
   "settingLineHeightDesc": "Multiplier of the font size; applies to wrapped titles and previews",
+  "settingListIndent": "List Hierarchy Indent",
+  "settingListIndentDesc": "Indent step per level for folders and notes; set to 0 to disable",
   "settingDesktopBg": "Pane Background Style",
   "bgSeparate": "Separate Surface",
   "bgUnified": "Unified Background",

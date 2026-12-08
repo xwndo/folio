@@ -826,7 +826,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
+  padding: 6px 8px 6px
+    calc(8px + var(--nn-group-depth, 0) * var(--nn-list-indent, 16px));
   margin-bottom: 4px;
   border-radius: 6px 6px 0 0;
   border-bottom: 1px solid var(--b3-border-color);
@@ -941,13 +942,31 @@
   padding-bottom: 2px;
 }
 
+.nn-group-body .nn-note-card {
+  margin-left: calc((var(--nn-group-depth, 0) + 1) * var(--nn-list-indent, 16px));
+}
+
+.nn-date-group .nn-note-card {
+  margin-left: var(--nn-list-indent, 16px);
+}
+
 .nn-group-body.nn-group-nested {
-  margin-left: 10px;
-  padding-left: 8px;
-  border-left: 1px solid var(--b3-border-color);
+  position: relative;
+}
+
+.nn-group-body.nn-group-nested::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: max(2px, calc((var(--nn-group-depth, 0) + 1) * var(--nn-list-indent, 16px) - 4px));
+  width: 1px;
+  background: var(--b3-border-color);
+  pointer-events: none;
 }
 
 .nn-group-empty {
+  margin-left: calc((var(--nn-group-depth, 0) + 1) * var(--nn-list-indent, 16px));
   padding: 6px 10px;
   font-size: calc(var(--nn-list-font-size, 13px) - 1.5px);
   color: var(--b3-theme-on-surface-light);

@@ -477,6 +477,24 @@
 
       <div class="nn-setting-row">
         <div class="nn-setting-info">
+          <div class="nn-setting-title">
+            {store.t("settingListIndent")} ({store.config.listIndent}px)
+          </div>
+          <div class="nn-setting-desc">{store.t("settingListIndentDesc")}</div>
+        </div>
+        <input
+          type="range"
+          min="0"
+          max="32"
+          step="2"
+          value={store.config.listIndent}
+          oninput={(e) =>
+            store.updateConfig({ listIndent: Number(e.currentTarget.value) })}
+        />
+      </div>
+
+      <div class="nn-setting-row">
+        <div class="nn-setting-info">
           <div class="nn-setting-title">{store.t("settingNoteGrouping")}</div>
         </div>
         <select
