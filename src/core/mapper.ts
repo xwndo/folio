@@ -902,6 +902,73 @@ export function updateIalAttr(
   return pairs.length > 0 ? `{: ${pairs.join(" ")}}` : "";
 }
 
+export interface PendingAttrOverride {
+  docId: string;
+  key: string;
+  value: string;
+  updated?: string;
+  expiresAt: number;
+}
+
+export function applyPendingAttrOverrides(
+  rows: RawDocRow[],
+  overrides: Map<string, PendingAttrOverride>,
+  options: {
+    now?: number;
+    canReconcileSql?: boolean;
+    reconciledDocIds?: Set<string>;
+  } = {}
+): RawDocRow[] {
+  if (overrides.size === 0) return rows;
+  const now = options.now ?? Date.now();
+  const byDocId = new Map<string, Array<{ mapKey: string; item: PendingAttrOverride }>>();
+
+  for (const [mapKey, item] of overrides.entries()) {
+    if (item.expiresAt <= now) {
+      overrides.delete(mapKey);
+      continue;
+    }
+    const list = byDocId.get(item.docId);
+    if (list) {
+      list.push({ mapKey, item });
+    } else {
+      byDocId.set(item.docId, [{ mapKey, item }]);
+    }
+  }
+
+  if (byDocId.size === 0) return rows;
+
+  return rows.map((row) => {
+    const entries = byDocId.get(row.id);
+    if (!entries || entries.length === 0) return row;
+
+    const attrs = parseIal(row.ial);
+    const rowReconciledBySql =
+      Boolean(options.canReconcileSql) &&
+      (!options.reconciledDocIds || options.reconciledDocIds.has(row.id));
+
+    let nextIal = row.ial || "";
+    let nextUpdated = row.updated;
+    let changed = false;
+
+    for (const { mapKey, item } of entries) {
+      const currentVal = attrs[item.key] ?? "";
+      if (rowReconciledBySql && currentVal === item.value) {
+        overrides.delete(mapKey);
+        continue;
+      }
+      nextIal = updateIalAttr(nextIal, item.key, item.value);
+      if (item.updated && item.updated > (attrs.updated || row.updated || "")) {
+        nextIal = updateIalAttr(nextIal, "updated", item.updated);
+        nextUpdated = item.updated;
+      }
+      changed = true;
+    }
+
+    return changed ? { ...row, ial: nextIal, updated: nextUpdated } : row;
+  });
+}
+
 export function groupNotesByDate(
   notes: DocItem[],
   sortBy: SortOrder,

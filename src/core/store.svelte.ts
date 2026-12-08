@@ -5,6 +5,7 @@ import {
   fetchAllDocsViaFileTree,
   fetchAllDocsViaSql,
   fetchDocMetaBatchViaSql,
+  getBlockAttrs,
   getWindowNotebooks,
   importSYNotebook,
   listNotebookRootFileEntries,
@@ -16,6 +17,7 @@ import {
   setBlockAttrs,
 } from "../api/siyuan";
 import {
+  applyPendingAttrOverrides,
   buildDocItems,
   buildHybridTree,
   buildTagTree,
@@ -29,8 +31,10 @@ import {
   getWorkspaceName,
   groupNotesByDate,
   mergeSqlAndTreeRows,
+  parseIal,
   resolveFolderAppearance,
   updateIalAttr,
+  type PendingAttrOverride,
 } from "./mapper";
 import {
   DEFAULT_CONFIG,
@@ -91,6 +95,8 @@ export class NavigatorStore {
   private taskPendingKeys = new Set<string>();
   private textStatsPendingKeys = new Set<string>();
   private deletedTombstones = new Map<string, number>();
+  private pendingAttrOverrides = new Map<string, PendingAttrOverride>();
+  private pendingAttrInFlight = new Set<string>();
   private initialized = false;
   private initPromise: Promise<void> | null = null;
   private inFlightRefresh: Promise<void> | null = null;
@@ -542,7 +548,11 @@ export class NavigatorStore {
       }
 
       const rows = filterOutDeletedRows(rawFetched, this.getActiveDeletedIds());
-      this.rawRows = rows;
+      const reconciledDocIds = new Set(sqlRows.map((r) => r.id));
+      this.rawRows = applyPendingAttrOverrides(rows, this.pendingAttrOverrides, {
+        canReconcileSql: !sqlError,
+        reconciledDocIds,
+      });
 
       // Validate current selection if notebook/folder disappeared
       this.validateSelection(nbs, rows);
@@ -1281,16 +1291,81 @@ export class NavigatorStore {
     }
   }
 
+  private copyCachedMetaForUpdated(docId: string, oldUpdated: string, newUpdated: string): void {
+    if (!oldUpdated || !newUpdated || oldUpdated === newUpdated) return;
+    const oldBase = `${docId}:${oldUpdated}`;
+    const newBase = `${docId}:${newUpdated}`;
+
+    const oldPreviewKey = `${oldBase}:${this.previewFlagsKey}`;
+    const newPreviewKey = `${newBase}:${this.previewFlagsKey}`;
+    const cachedPreview = this.previewCache.get(oldPreviewKey);
+    if (cachedPreview !== undefined && !this.previewCache.has(newPreviewKey)) {
+      const next = new Map(this.previewCache);
+      next.set(newPreviewKey, cachedPreview);
+      this.previewCache = next;
+    }
+
+    const cachedImage = this.imageCache.get(oldBase);
+    if (cachedImage !== undefined && !this.imageCache.has(newBase)) {
+      const next = new Map(this.imageCache);
+      next.set(newBase, cachedImage);
+      this.imageCache = next;
+    }
+
+    const cachedTask = this.taskCache.get(oldBase);
+    if (cachedTask !== undefined && !this.taskCache.has(newBase)) {
+      const next = new Map(this.taskCache);
+      next.set(newBase, cachedTask);
+      this.taskCache = next;
+    }
+
+    const cachedStats = this.textStatsCache.get(oldBase);
+    if (cachedStats !== undefined && !this.textStatsCache.has(newBase)) {
+      const next = new Map(this.textStatsCache);
+      next.set(newBase, cachedStats);
+      this.textStatsCache = next;
+    }
+  }
+
   private async setCustomDocAttr(docId: string, key: string, value: string): Promise<void> {
+    const lockKey = `${docId}:${key}`;
+    if (this.pendingAttrInFlight.has(lockKey)) return;
+    this.pendingAttrInFlight.add(lockKey);
+
     try {
       await setBlockAttrs(docId, { [key]: value });
-      this.rawRows = this.rawRows.map((r) =>
-        r.id === docId ? { ...r, ial: updateIalAttr(r.ial, key, value) } : r
-      );
-      this.scheduleRefresh(600);
+      const latestAttrs = await getBlockAttrs(docId).catch(() => null);
+      const nextUpdated =
+        latestAttrs?.updated && typeof latestAttrs.updated === "string"
+          ? latestAttrs.updated
+          : undefined;
+
+      this.pendingAttrOverrides.set(lockKey, {
+        docId,
+        key,
+        value,
+        updated: nextUpdated,
+        expiresAt: Date.now() + 8000,
+      });
+
+      this.rawRows = this.rawRows.map((r) => {
+        if (r.id !== docId) return r;
+        const prevUpdated = parseIal(r.ial).updated || r.updated || "";
+        let nextIal = updateIalAttr(r.ial, key, value);
+        let rowUpdated = r.updated;
+        if (nextUpdated && nextUpdated > prevUpdated) {
+          nextIal = updateIalAttr(nextIal, "updated", nextUpdated);
+          rowUpdated = nextUpdated;
+          this.copyCachedMetaForUpdated(docId, prevUpdated, nextUpdated);
+        }
+        return { ...r, ial: nextIal, updated: rowUpdated };
+      });
+      this.scheduleRefresh(1500);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       showMessage(msg, 4000, "error");
+    } finally {
+      this.pendingAttrInFlight.delete(lockKey);
     }
   }
 

@@ -463,6 +463,15 @@ export async function setBlockAttrs(
   });
 }
 
+export async function getBlockAttrs(id: string): Promise<Record<string, string>> {
+  const data = await postKernel<Record<string, string>>(
+    "/api/attr/getBlockAttrs",
+    { id },
+    3000
+  );
+  return data && typeof data === "object" ? data : {};
+}
+
 export async function createNotebook(name: string): Promise<SiyuanNotebook> {
   const data = await postKernel<{ notebook: SiyuanNotebook }>(
     "/api/notebook/createNotebook",

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  applyPendingAttrOverrides,
   buildDocItems,
   buildFileTreeDocRow,
   buildHybridTree,
@@ -1053,5 +1054,66 @@ describe("file tree fallback mapping", () => {
       notebooks: dupNotebooks,
     });
     expect(grouped.groups).toHaveLength(1);
+  });
+
+  it("preserves pending pin overrides across stale SQL refreshes and clears once SQL commits", () => {
+    const overrides = new Map<
+      string,
+      { docId: string; key: string; value: string; updated?: string; expiresAt: number }
+    >([
+      [
+        "d1:custom-nn-pinned",
+        {
+          docId: "d1",
+          key: "custom-nn-pinned",
+          value: "1",
+          updated: "20261208083000",
+          expiresAt: 10000,
+        },
+      ],
+    ]);
+
+    const staleSqlRows: RawDocRow[] = [
+      {
+        id: "d1",
+        box: "nb-1",
+        path: "/d1.sy",
+        hpath: "/Note 1",
+        content: "Note 1",
+        created: "20250101000000",
+        updated: "20250104000000",
+        ial: '{: id="d1" updated="20250104000000"}',
+      },
+    ];
+
+    const protectedRows = applyPendingAttrOverrides(staleSqlRows, overrides, {
+      now: 2000,
+      canReconcileSql: true,
+      reconciledDocIds: new Set(["d1"]),
+    });
+    expect(overrides.size).toBe(1);
+    const docsDuringLag = buildDocItems(protectedRows);
+    expect(docsDuringLag[0].isPinned).toBe(true);
+    expect(docsDuringLag[0].updated).toBe("20261208083000");
+
+    const committedSqlRows: RawDocRow[] = [
+      {
+        id: "d1",
+        box: "nb-1",
+        path: "/d1.sy",
+        hpath: "/Note 1",
+        content: "Note 1",
+        created: "20250101000000",
+        updated: "20261208083000",
+        ial: '{: id="d1" updated="20261208083000" custom-nn-pinned="1"}',
+      },
+    ];
+    const finalRows = applyPendingAttrOverrides(committedSqlRows, overrides, {
+      now: 3000,
+      canReconcileSql: true,
+      reconciledDocIds: new Set(["d1"]),
+    });
+    expect(overrides.size).toBe(0);
+    expect(buildDocItems(finalRows)[0].isPinned).toBe(true);
   });
 });

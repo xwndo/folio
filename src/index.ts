@@ -47,7 +47,13 @@ export default class FolioPlugin extends Plugin {
     }
 
     if (RELEVANT_WS_CMDS.has(cmd)) {
-      this.store.scheduleRefresh(cmd === "databaseIndexCommit" ? 120 : 350);
+      const delay =
+        cmd === "databaseIndexCommit"
+          ? 120
+          : cmd === "setAttr" || cmd === "setAttrs"
+            ? 900
+            : 350;
+      this.store.scheduleRefresh(delay);
     }
   };
 
