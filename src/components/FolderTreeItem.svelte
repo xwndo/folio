@@ -278,7 +278,7 @@
     {/if}
 
     <span class="nn-node-icon" style={iconColorStyle} aria-hidden="true">
-      <IconEffect {store}>
+      <IconEffect {store} isRoot={node.kind === "notebook"}>
         {#if node.icon.type === "emoji"}
           <span class="nn-emoji-icon">{node.icon.value}</span>
         {:else if node.icon.type === "image"}

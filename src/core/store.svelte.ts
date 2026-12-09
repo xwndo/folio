@@ -42,8 +42,10 @@ import {
   type PendingAttrOverride,
 } from "./mapper";
 import {
+  COMPACT_ITEM_HEIGHT_RANGE,
   DEFAULT_CONFIG,
   ICON_EFFECT_OPTIONS,
+  NAV_ITEM_HEIGHT_RANGE,
   type DateNoteGroup,
   type DesktopBackgroundMode,
   type DocItem,
@@ -419,6 +421,11 @@ export class NavigatorStore {
       )
         ? (raw.uniformFolderIconStyle as FolderIconStyle)
         : DEFAULT_CONFIG.uniformFolderIconStyle,
+      rootFolderIconStyle: UNIFORM_FOLDER_ICON_STYLES.some(
+        (style) => style.value === raw.rootFolderIconStyle
+      )
+        ? (raw.rootFolderIconStyle as FolderIconStyle)
+        : DEFAULT_CONFIG.rootFolderIconStyle,
       showDocIcons:
         typeof raw.showDocIcons === "boolean"
           ? raw.showDocIcons
@@ -449,8 +456,28 @@ export class NavigatorStore {
           : DEFAULT_CONFIG.showNotebookSection,
       navFontSize: clampSetting(raw.navFontSize, DEFAULT_CONFIG.navFontSize, 11, 16),
       navLineHeight: clampSetting(raw.navLineHeight, DEFAULT_CONFIG.navLineHeight, 1.1, 1.8),
+      navItemHeight: clampSetting(
+        raw.navItemHeight,
+        DEFAULT_CONFIG.navItemHeight,
+        NAV_ITEM_HEIGHT_RANGE.min,
+        NAV_ITEM_HEIGHT_RANGE.max
+      ),
+      navItemHeightScaleText:
+        typeof raw.navItemHeightScaleText === "boolean"
+          ? raw.navItemHeightScaleText
+          : DEFAULT_CONFIG.navItemHeightScaleText,
+      navIndent: clampSetting(raw.navIndent, DEFAULT_CONFIG.navIndent, 10, 22),
       listFontSize: clampSetting(raw.listFontSize, DEFAULT_CONFIG.listFontSize, 11, 16),
-      listLineHeight: clampSetting(raw.listLineHeight, DEFAULT_CONFIG.listLineHeight, 1.1, 1.8),
+      compactItemHeight: clampSetting(
+        raw.compactItemHeight,
+        DEFAULT_CONFIG.compactItemHeight,
+        COMPACT_ITEM_HEIGHT_RANGE.min,
+        COMPACT_ITEM_HEIGHT_RANGE.max
+      ),
+      compactItemHeightScaleText:
+        typeof raw.compactItemHeightScaleText === "boolean"
+          ? raw.compactItemHeightScaleText
+          : DEFAULT_CONFIG.compactItemHeightScaleText,
       listIndent: clampSetting(raw.listIndent, DEFAULT_CONFIG.listIndent, 0, 32),
       listShowIndentGuides:
         typeof raw.listShowIndentGuides === "boolean"

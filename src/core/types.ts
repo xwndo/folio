@@ -129,6 +129,11 @@ export type NavSortOrder =
   | "count-desc";
 
 export type ListDensityMode = "standard" | "compact";
+
+/** Bounds for the compact item height slider (px). */
+export const COMPACT_ITEM_HEIGHT_RANGE = { min: 20, max: 40, step: 1 } as const;
+/** Bounds for the navigation row height slider (px). */
+export const NAV_ITEM_HEIGHT_RANGE = { min: 20, max: 40, step: 1 } as const;
 export type NoteGroupingMode = "folder" | "date" | "none";
 export type DualPaneOrientation = "horizontal" | "vertical";
 export type DesktopBackgroundMode = "separate" | "unified";
@@ -138,7 +143,7 @@ export type FeatureImageSize = 48 | 64 | 80;
 export type TextCountDisplay = "none" | "chars" | "words";
 
 /** Display-only icon effects. Never writes back to SiYuan's icon attributes. */
-export type IconEffect = "default" | "uniformFolder";
+export type IconEffect = "default" | "uniformFolder" | "distinctRoot";
 
 export interface IconEffectOption {
   value: IconEffect;
@@ -171,6 +176,11 @@ export const ICON_EFFECT_OPTIONS: readonly IconEffectOption[] = [
     value: "uniformFolder",
     labelKey: "iconEffectUniformFolder",
     descKey: "iconEffectUniformFolderDesc",
+  },
+  {
+    value: "distinctRoot",
+    labelKey: "iconEffectDistinctRoot",
+    descKey: "iconEffectDistinctRootDesc",
   },
 ];
 
@@ -213,7 +223,10 @@ export interface NavigatorConfig {
   stickyGroupHeaders: boolean;
   listMode: ListDensityMode;
   listFontSize: number;
-  listLineHeight: number;
+  /** Height in px of a compact (single-line) list item; mirrors Notebook Navigator's compactItemHeight. */
+  compactItemHeight: number;
+  /** Whether the compact font size scales together with compactItemHeight. */
+  compactItemHeightScaleText: boolean;
   listIndent: number;
   listShowIndentGuides: boolean;
   sortBy: SortOrder;
@@ -242,12 +255,17 @@ export interface NavigatorConfig {
   showNoteCount: boolean;
   separateNoteCounts: boolean;
   navItemHeight: number;
+  /** Whether the navigation font size scales together with navItemHeight. */
+  navItemHeightScaleText: boolean;
   navIndent: number;
   navFontSize: number;
   navLineHeight: number;
   desktopBackground: DesktopBackgroundMode;
   iconEffect: IconEffect;
+  /** Style used by subfolders (and by every folder in the uniform effect). */
   uniformFolderIconStyle: FolderIconStyle;
+  /** Style used only by root notebooks in the "distinctRoot" effect. */
+  rootFolderIconStyle: FolderIconStyle;
   /** Whether list-pane document rows render an icon at all. */
   showDocIcons: boolean;
   showQuickActions: boolean;
@@ -300,9 +318,10 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   groupBySubfolder: true,
   noteGrouping: "folder",
   stickyGroupHeaders: true,
-  listMode: "standard",
+  listMode: "compact",
   listFontSize: 13,
-  listLineHeight: 1.4,
+  compactItemHeight: 28,
+  compactItemHeightScaleText: true,
   listIndent: 16,
   listShowIndentGuides: true,
   sortBy: "updated-desc",
@@ -330,12 +349,14 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   showNoteCount: true,
   separateNoteCounts: true,
   navItemHeight: 28,
+  navItemHeightScaleText: true,
   navIndent: 14,
   navFontSize: 14,
   navLineHeight: 1.35,
   desktopBackground: "separate",
   iconEffect: "default",
   uniformFolderIconStyle: "outline",
+  rootFolderIconStyle: "solid",
   showDocIcons: true,
   showQuickActions: true,
   showTaskProgress: true,

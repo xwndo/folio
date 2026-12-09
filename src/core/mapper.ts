@@ -1447,3 +1447,44 @@ export function findIncompleteSqlNotebooks(
     return roots.some((entry) => !sqlIds.has(entry.id));
   });
 }
+
+/**
+ * Row-height driven font size, shared by compact list rows and navigation tree
+ * rows (Notebook Navigator's "scale text with row height" behaviour).
+ *
+ * Reference: Notebook Navigator starts from a 28px row / 13px font and scales the
+ * font down in two discrete steps as the row shrinks (<=24px: -1, <=22px: -2).
+ * Folio keeps those steps and mirrors them upwards so taller rows also get
+ * slightly larger text. When scaleText is off the font size is untouched.
+ */
+export function getScaledFontSizeByHeight(
+  baseFontSize: number,
+  itemHeight: number,
+  scaleText: boolean
+): number {
+  if (!scaleText) return baseFontSize;
+  let delta = 0;
+  if (itemHeight <= 22) delta = -2;
+  else if (itemHeight <= 24) delta = -1;
+  else if (itemHeight >= 36) delta = 2;
+  else if (itemHeight >= 32) delta = 1;
+  return Math.max(10, Math.min(18, baseFontSize + delta));
+}
+
+/** Compact list rows use the same row-height driven scale as navigation rows. */
+export function getCompactFontSize(
+  baseFontSize: number,
+  compactItemHeight: number,
+  scaleText: boolean
+): number {
+  return getScaledFontSizeByHeight(baseFontSize, compactItemHeight, scaleText);
+}
+
+/** Navigation tree rows scale their font together with the row height. */
+export function getNavFontSize(
+  baseFontSize: number,
+  navItemHeight: number,
+  scaleText: boolean
+): number {
+  return getScaledFontSizeByHeight(baseFontSize, navItemHeight, scaleText);
+}

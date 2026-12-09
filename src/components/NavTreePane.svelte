@@ -349,7 +349,12 @@
                 }}
               >
                 <span class="nn-node-icon" aria-hidden="true">
-                  <IconEffect {store} applyEffect={fav.kind !== "doc"} size={13}>
+                  <IconEffect
+                    {store}
+                    applyEffect={fav.kind !== "doc"}
+                    isRoot={fav.kind === "notebook"}
+                    size={13}
+                  >
                   {#if fav.kind === "doc"}
                   {#if fav.doc.icon.type === "emoji"}
                     <span class="nn-emoji-icon">{fav.doc.icon.value}</span>

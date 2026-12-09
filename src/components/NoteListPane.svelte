@@ -367,6 +367,7 @@
                 <IconEffect
                   {store}
                   applyEffect={store.selection.kind !== "favorites"}
+                  isRoot={scopeNode?.kind === "notebook"}
                   size={13}
                 >
                   {#if scopeNode?.icon.type === "emoji"}

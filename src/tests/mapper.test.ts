@@ -19,8 +19,10 @@ import {
   formatRelativeTime,
   formatSiyuanIcon,
   formatSiyuanTimestamp,
+  getCompactFontSize,
   getDateActivityMap,
   getGroupedNotesForSelection,
+  getNavFontSize,
   getNotesForSelection,
   getWorkspaceName,
   groupNotesByDate,
@@ -29,6 +31,7 @@ import {
   parseIal,
   parseTags,
   resolveFolderAppearance,
+  getScaledFontSizeByHeight,
   stripMarkdownForPreview,
   updateIalAttr,
 } from "../core/mapper";
@@ -1229,5 +1232,70 @@ describe("file tree fallback mapping", () => {
       sortBy: "updated-desc",
     });
     expect(res.notes.map((n) => n.id)).toEqual(["a-doc", "b-doc"]);
+  });
+});
+
+describe("getCompactFontSize", () => {
+  it("keeps the base font size when text scaling is disabled", () => {
+    expect(getCompactFontSize(13, 20, false)).toBe(13);
+    expect(getCompactFontSize(13, 40, false)).toBe(13);
+    expect(getCompactFontSize(15, 28, false)).toBe(15);
+  });
+
+  it("keeps the base size at the 28px default height", () => {
+    expect(getCompactFontSize(13, 28, true)).toBe(13);
+    expect(getCompactFontSize(13, 25, true)).toBe(13);
+    expect(getCompactFontSize(13, 31, true)).toBe(13);
+  });
+
+  it("scales text down and up in discrete steps around the default height", () => {
+    expect(getCompactFontSize(13, 24, true)).toBe(12);
+    expect(getCompactFontSize(13, 23, true)).toBe(12);
+    expect(getCompactFontSize(13, 22, true)).toBe(11);
+    expect(getCompactFontSize(13, 20, true)).toBe(11);
+    expect(getCompactFontSize(13, 32, true)).toBe(14);
+    expect(getCompactFontSize(13, 36, true)).toBe(15);
+    expect(getCompactFontSize(13, 40, true)).toBe(15);
+  });
+
+  it("honours a custom base font size and clamps to a readable range", () => {
+    expect(getCompactFontSize(11, 20, true)).toBe(10);
+    expect(getCompactFontSize(16, 40, true)).toBe(18);
+    expect(getCompactFontSize(10, 20, true)).toBe(10);
+    expect(getCompactFontSize(18, 40, true)).toBe(18);
+  });
+});
+
+describe("getNavFontSize / getScaledFontSizeByHeight", () => {
+  it("keeps the navigation base font size when scaling is disabled", () => {
+    expect(getNavFontSize(14, 20, false)).toBe(14);
+    expect(getNavFontSize(14, 40, false)).toBe(14);
+    expect(getScaledFontSizeByHeight(13, 22, false)).toBe(13);
+  });
+
+  it("keeps the default 28px row at the base size", () => {
+    expect(getNavFontSize(14, 28, true)).toBe(14);
+    expect(getNavFontSize(14, 25, true)).toBe(14);
+    expect(getNavFontSize(14, 31, true)).toBe(14);
+  });
+
+  it("scales navigation text down and up with row height", () => {
+    expect(getNavFontSize(14, 24, true)).toBe(13);
+    expect(getNavFontSize(14, 22, true)).toBe(12);
+    expect(getNavFontSize(14, 20, true)).toBe(12);
+    expect(getNavFontSize(14, 32, true)).toBe(15);
+    expect(getNavFontSize(14, 36, true)).toBe(16);
+    expect(getNavFontSize(14, 40, true)).toBe(16);
+  });
+
+  it("clamps to a readable range and shares the compact scaling steps", () => {
+    expect(getNavFontSize(11, 20, true)).toBe(10);
+    expect(getNavFontSize(16, 40, true)).toBe(18);
+    expect(getScaledFontSizeByHeight(13, 24, true)).toBe(getCompactFontSize(13, 24, true));
+  });
+
+  it("defaults navigation row height scaling to on", () => {
+    expect(DEFAULT_CONFIG.navItemHeight).toBe(28);
+    expect(DEFAULT_CONFIG.navItemHeightScaleText).toBe(true);
   });
 });

@@ -2,7 +2,7 @@
   "name": "folio",
   "author": "xwndo",
   "url": "https://github.com/xwndo/folio",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "minAppVersion": "3.0.0",
   "backends": [
     "all"

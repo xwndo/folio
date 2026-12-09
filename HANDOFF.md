@@ -1,6 +1,6 @@
 # Folio（书页）插件交接文档
 
-**当前版本**：`0.4.8`  
+**当前版本**：`0.4.9`  
 **插件 ID / 仓库名**：`folio`  
 **展示名称**：英文 `Folio` / 中文 `书页`  
 **技术栈**：Svelte 5 (Runes) + TypeScript + Vite 8 + Vitest 5  
@@ -35,15 +35,15 @@ folio/
     │   ├── NavigatorApp.svelte      # 外层容器（水平/垂直分栏、拖拽分隔条、单双栏切换、CSS 变量注入）
     │   ├── NavTreePane.svelte       # 左栏顶部工具栏 + 快捷视图 + 迷你月历 + 笔记本树 + 标签树
 │   ├── MiniCalendar.svelte      # 内置日历筛选器（周视图 / 月视图、仅今天高亮、ISO 周号与季号）
-│   ├── IconEffect.svelte        # 图标效果显示层覆盖（默认原样渲染 / 统一文件夹）
+│   ├── IconEffect.svelte        # 图标效果显示层覆盖（默认原样渲染 / 统一文件夹 / 主文件夹区分）
 │   ├── FolderIconGlyph.svelte   # 按注册表渲染 5 种统一文件夹图标
 │   ├── DocIconGlyph.svelte      # 统一效果下列表文档用的线框文档图标
 │   ├── FolderTreeItem.svelte    # 递归目录节点（彩虹配色、缩进引导线、直接·总数计数、拖拽落点）
     │   ├── TagTreeItem.svelte       # 递归标签树节点
     │   ├── NoteListPane.svelte      # 中栏顶部工具栏 + 搜索栏 + 目录正文横幅 + 多级分组/日期分组/平铺列表
     │   ├── NoteGroupSection.svelte  # 递归多级子目录分组组件（吸顶标题、折叠、悬停打开正文/进入目录、拖拽）
-    │   ├── NoteCard.svelte          # 笔记卡片（标准/紧凑模式、标题内联字数、2行摘要、首图缩略图、待办进度、悬停快捷操作）
-    │   └── SettingsModal.svelte     # 四分页独立设置界面（常规与布局、导航栏外观、列表与分组、卡片与外观）
+    │   ├── NoteCard.svelte          # 笔记卡片（紧凑/卡片模式、标题内联字数、2行摘要、首图缩略图、待办进度、悬停快捷操作）
+    │   └── SettingsModal.svelte     # 六分页分组化设置界面（常规 / 外观 / 导航栏 / 列表栏 / 日历与工具 / 关于；分组标题 + 圆角卡片）
     └── tests/mapper.test.ts         # mapper 纯函数单元测试
 ```
 

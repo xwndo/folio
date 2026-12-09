@@ -144,7 +144,7 @@
       style={group.folder.customColor ? `color: ${group.folder.customColor}` : ""}
       aria-hidden="true"
     >
-      <IconEffect {store} size={13}>
+      <IconEffect {store} isRoot={isNotebookGroup} size={13}>
         {#if group.folder.icon.type === "emoji"}
           <span class="nn-emoji-icon">{group.folder.icon.value}</span>
         {:else if group.folder.icon.type === "image"}

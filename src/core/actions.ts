@@ -504,6 +504,11 @@ export function openSortMenu(
   menu.open({ x: rect.left, y: rect.bottom + 4 });
 }
 
+/** Indent a menu item so it reads as a child of the preceding readonly group heading. */
+function markMenuChild(element: HTMLElement): void {
+  element.classList.add("nn-menu-child");
+}
+
 export function openViewOptionsMenu(
   store: NavigatorStore,
   anchorEl: HTMLElement,
@@ -516,35 +521,56 @@ export function openViewOptionsMenu(
   if (menu.isOpen) return;
 
   menu.addItem({
-    label: store.t("listModeStandard"),
-    checked: store.config.listMode === "standard",
-    click: () => store.setListMode("standard"),
+    label: store.t("menuViewSection"),
+    type: "readonly",
   });
   menu.addItem({
+    icon: "iconAlignLeft",
     label: store.t("listModeCompact"),
     checked: store.config.listMode === "compact",
+    bind: markMenuChild,
     click: () => store.setListMode("compact"),
+  });
+  menu.addItem({
+    icon: "iconList",
+    label: store.t("listModeStandard"),
+    checked: store.config.listMode === "standard",
+    bind: markMenuChild,
+    click: () => store.setListMode("standard"),
   });
 
   menu.addSeparator();
 
   menu.addItem({
+    label: store.t("menuGroupSection"),
+    type: "readonly",
+  });
+
+  menu.addItem({
     label: store.t("groupingFolder"),
     checked: store.config.noteGrouping === "folder",
+    bind: markMenuChild,
     click: () => store.setNoteGrouping("folder"),
   });
   menu.addItem({
     label: store.t("groupingDate"),
     checked: store.config.noteGrouping === "date",
+    bind: markMenuChild,
     click: () => store.setNoteGrouping("date"),
   });
   menu.addItem({
     label: store.t("groupingNone"),
     checked: store.config.noteGrouping === "none",
+    bind: markMenuChild,
     click: () => store.setNoteGrouping("none"),
   });
 
   menu.addSeparator();
+
+  menu.addItem({
+    label: store.t("menuDisplaySection"),
+    type: "readonly",
+  });
 
   const items: Array<{
     key:
@@ -570,6 +596,7 @@ export function openViewOptionsMenu(
     menu.addItem({
       label: store.t(item.labelKey),
       checked: store.config[item.key],
+      bind: markMenuChild,
       click: () => store.toggleViewOption(item.key),
     });
   }
@@ -604,17 +631,19 @@ export function openAppearanceMenu(
   });
 
   menu.addItem({
-    icon: "iconList",
-    label: store.t("listModeStandard"),
-    checked: effective.mode === "standard",
-    click: () => store.setCurrentAppearancePatch({ mode: "standard" }),
-  });
-
-  menu.addItem({
     icon: "iconAlignLeft",
     label: store.t("listModeCompact"),
     checked: effective.mode === "compact",
+    bind: markMenuChild,
     click: () => store.setCurrentAppearancePatch({ mode: "compact" }),
+  });
+
+  menu.addItem({
+    icon: "iconList",
+    label: store.t("listModeStandard"),
+    checked: effective.mode === "standard",
+    bind: markMenuChild,
+    click: () => store.setCurrentAppearancePatch({ mode: "standard" }),
   });
 
   menu.addSeparator();
@@ -629,6 +658,7 @@ export function openAppearanceMenu(
     icon: "iconAlignLeft",
     label: `${store.t("titleRowsLabel")}: ${effective.titleRows}`,
     type: "submenu",
+    bind: markMenuChild,
     submenu: ([1, 2, 3] as const).map((rows) => ({
       label: String(rows),
       checked: effective.titleRows === rows,
@@ -646,6 +676,7 @@ export function openAppearanceMenu(
     icon: "iconInfo",
     label: `${store.t("textCountLabel")}: ${textCountLabelMap[effective.textCount]}`,
     type: "submenu",
+    bind: markMenuChild,
     submenu: (["none", "chars", "words"] as const).map((mode) => ({
       label: textCountLabelMap[mode],
       checked: effective.textCount === mode,
@@ -663,6 +694,7 @@ export function openAppearanceMenu(
     icon: "iconList",
     label: `${store.t("settingNoteGrouping")}: ${groupingLabelMap[store.config.noteGrouping]}`,
     type: "submenu",
+    bind: markMenuChild,
     submenu: (["folder", "date", "none"] as const).map((mode) => ({
       label: groupingLabelMap[mode],
       checked: store.config.noteGrouping === mode,

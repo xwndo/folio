@@ -291,7 +291,7 @@
   gap: 4px;
   min-height: max(
     var(--nn-nav-item-height, 28px),
-    calc(var(--nn-nav-font-size, 14px) * var(--nn-nav-line-height, 1.35) + 6px)
+    calc(var(--nn-nav-font-size, 14px) * var(--nn-nav-line-height, 1.35) + 2px)
   );
   padding-right: 8px;
   margin: 1px 4px;
@@ -614,9 +614,20 @@
 }
 
 .nn-note-card.is-compact {
-  padding: 5px 10px;
+  height: var(--nn-compact-item-height, 28px);
+  box-sizing: border-box;
+  padding: 0 10px;
   margin-bottom: 1px;
   border-radius: 6px;
+  justify-content: center;
+}
+
+.nn-note-card.is-compact .nn-card-layout {
+  align-items: center;
+}
+
+.nn-note-card.is-compact .nn-card-main {
+  gap: 0;
 }
 
 .nn-note-card:hover {
@@ -704,9 +715,14 @@
   text-overflow: ellipsis;
 }
 
-.nn-note-card.is-compact .nn-card-title {
+.nn-note-card.is-compact .nn-card-title,
+.nn-note-card.is-compact .nn-card-title.is-multiline {
   font-weight: 500;
-  font-size: calc(var(--nn-list-font-size, 13px) - 0.5px);
+  font-size: var(--nn-compact-font-size, 13px);
+  line-height: 1.2;
+  white-space: nowrap;
+  display: block;
+  -webkit-line-clamp: unset;
 }
 
 .nn-card-title.is-multiline {
@@ -1153,6 +1169,69 @@
   padding: 12px 0;
 }
 
+/* Child settings: indented under a parent row to express group hierarchy */
+.nn-setting-row.is-child {
+  position: relative;
+  padding-left: 18px;
+}
+
+.nn-setting-row.is-child::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--b3-border-color);
+}
+
+.nn-setting-row.is-child.is-inactive {
+  opacity: 0.55;
+}
+
+.nn-setting-control-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.nn-setting-value {
+  min-width: 34px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--b3-theme-on-surface);
+  text-align: right;
+}
+
+.nn-setting-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--b3-border-color);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--b3-theme-on-surface-light);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nn-setting-reset-btn:hover {
+  color: var(--b3-theme-primary);
+  border-color: var(--b3-theme-primary);
+  background: var(--b3-theme-primary-lightest);
+}
+
+/* Appearance menu: indented items under readonly group headings */
+.b3-menu__item.nn-menu-child,
+.nn-menu-child {
+  padding-left: 34px;
+}
+
 .nn-uniform-folder-icon {
   flex-shrink: 0;
 }
@@ -1325,6 +1404,7 @@
 
 .nn-about-hero {
   padding: 6px 0 14px;
+  margin-bottom: 12px;
   border-bottom: 1px solid var(--b3-border-color);
 }
 
@@ -1700,7 +1780,7 @@
   min-height: max(
     36px,
     var(--nn-nav-item-height, 28px),
-    calc(var(--nn-nav-font-size, 14px) * var(--nn-nav-line-height, 1.35) + 6px)
+    calc(var(--nn-nav-font-size, 14px) * var(--nn-nav-line-height, 1.35) + 2px)
   );
   touch-action: manipulation;
 }
@@ -1710,7 +1790,8 @@
 }
 
 .nn-shell.is-mobile .nn-note-card.is-compact {
-  padding: 9px 12px;
+  height: calc(var(--nn-compact-item-height, 28px) + 4px);
+  padding: 0 12px;
 }
 
 @media (max-width: 600px) {

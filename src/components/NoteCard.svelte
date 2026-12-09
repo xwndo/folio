@@ -24,15 +24,15 @@
   let showThumbnail = $derived(
     !isCompact && store.config.showFeatureImage && Boolean(doc.featureImageUrl) && !imageFailed
   );
-  let uniformFolder = $derived(store.config.iconEffect === "uniformFolder");
+  let useUniformIcons = $derived(store.config.iconEffect !== "default");
   let folderStyle = $derived(
     UNIFORM_FOLDER_ICON_STYLES.find(
       (style) => style.value === store.config.uniformFolderIconStyle
     ) ?? UNIFORM_FOLDER_ICON_STYLES[0]
   );
-  // The uniform effect supplies an icon even for documents without a native one.
+  // Uniform effects supply an icon even for documents without a native one.
   let showDocIcon = $derived(
-    store.config.showDocIcons && (uniformFolder || doc.icon.type !== "none")
+    store.config.showDocIcons && (useUniformIcons || doc.icon.type !== "none")
   );
   let docIconStrokeWidth = $derived(
     folderStyle.mode === "stroke" ? (folderStyle.strokeWidth ?? 1.3) : 1.3
@@ -179,7 +179,7 @@
         {/if}
 
         {#if showDocIcon}
-          {#if uniformFolder}
+          {#if useUniformIcons}
             <DocIconGlyph strokeWidth={docIconStrokeWidth} size={14} />
           {:else if doc.icon.type === "emoji"}
             <span class="nn-card-emoji" aria-hidden="true">{doc.icon.value}</span>

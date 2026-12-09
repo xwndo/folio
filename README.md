@@ -4,7 +4,7 @@
 
 # Folio (书页) — 3-Pane Folder & Note Navigator for SiYuan Note
 
-[![Release](https://img.shields.io/badge/version-v0.4.8-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
+[![Release](https://img.shields.io/badge/version-v0.4.9-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
 [![License](https://img.shields.io/badge/license-MIT-059669?style=flat-square)](./LICENSE)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.0.0-6366f1?style=flat-square)](https://b3log.org/siyuan/)
 
@@ -62,18 +62,19 @@ While inspired by Notebook Navigator, Folio is built natively for SiYuan Note's 
 | **General & Layout** | Horizontal/Vertical split orientation, single-pane narrow breakpoint, delete confirmation prompt |
 | **Module Visibility** | Independently toggle shortcuts section and its All / Pinned / Recent / Favorites items, notebook section, and tag tree section |
 | **Drag & Reorder** | Drag notebooks to reorder, drag tree docs to reorder among siblings or move into folders; drag list cards to reorder or move across folders |
-| **Navigation Appearance** | Shortcuts/Tags/Untagged toggles, rainbow color mode, indent guides, separate direct/total counts, item height (`24–36px`), font size (`11–16px`) & line spacing (`1.1–1.8x`) adjustment, background merge style |
-| **List & Grouping** | Standard/Compact density, font size (`11–16px`) & line spacing (`1.1–1.8x`) adjustment, folder/note hierarchy indent (`0–32px`) with guide toggle, note grouping (`folder` / `date` / `none`), sticky headers, folder note banner, exclude notebook root placeholder doc, hover quick actions, task progress |
+| **Navigation Appearance** | Grouped **Appearance** card: indent guides, tree indent (`10–22px`), row height (`20–40px`) with optional **scale text with row height**, base font size (`11–16px`) & line spacing (`1.1–1.8x`); a separate **Tree Display** card for rainbow modes and counts; background merge style |
+| **List & Grouping** | Dedicated **List View** group with **Compact (default) / Cards** views, compact item height (`20–40px`) with optional **scale text with height**, font size (`11–16px`), folder/note hierarchy indent (`0–32px`) with guide toggle, note grouping (`folder` / `date` / `none`), sticky headers, folder note banner, exclude notebook root placeholder doc, hover quick actions, task progress |
 | **Cards & Appearance** | Title & preview row limits (1–3), preview heading/code skip, feature image toggle & size (`48 / 64 / 80px`), character/word stats, UI scale (`85%–115%`), custom accent color, reset defaults |
-| **Icons (Appearance tab)** | Display-only icon effect (`SiYuan Original` / `Uniform Folder`), 5 folder styles with live preview, show/hide document icons in the list pane; original SiYuan icon data is never modified |
+| **Icons (Appearance tab)** | Display-only icon effects (`SiYuan Original` / `Uniform Folder` / `Distinct Root Folder`, which gives root notebooks their own style), 5 folder styles with live preview, show/hide document icons in the list pane; original SiYuan icon data is never modified |
 | **Calendar & Tools** | Week or full-month view, top/bottom dock position, today-only highlight, optional ISO week numbers & quarter badges, toolbar button visibility |
 
 ---
 
 ## Release Notes
 
+- **v0.4.9** — All settings pages regrouped into titled cards; a third icon effect (distinct root folder style); Compact as the default view with a compact item height slider and optional text scaling; a Notebook Navigator-style navigation **Appearance** group with row-height-linked text scaling; compact/card naming and menu hierarchy cleanup.
 - **v0.4.8** — Module visibility toggles, drag-to-reorder / move, calendar week + month views with today-only highlight & week/quarter numbers, SiYuan's native icon picker, grouped icon effects with 5 folder styles & a document icon switch, instant document moves, and UI polish.
-- Full changelog: [v0.4.8 Release](https://github.com/xwndo/folio/releases/tag/v0.4.8) · [RELEASE_NOTES.md](./RELEASE_NOTES.md) · [All releases](https://github.com/xwndo/folio/releases)
+- Full changelog: [v0.4.9 Release](https://github.com/xwndo/folio/releases/tag/v0.4.9) · [RELEASE_NOTES.md](./RELEASE_NOTES.md) · [All releases](https://github.com/xwndo/folio/releases)
 
 ---
 

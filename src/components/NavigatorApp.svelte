@@ -6,6 +6,8 @@
     clampSwipeDelta,
     computeSinglePaneProgress,
     decideSwipeTarget,
+    getCompactFontSize,
+    getNavFontSize,
   } from "../core/mapper";
   import type { NavigatorStore } from "../core/store.svelte";
 
@@ -61,10 +63,19 @@
     [
       `--nn-nav-item-height: ${store.config.navItemHeight}px`,
       `--nn-nav-indent: ${store.config.navIndent}px`,
-      `--nn-nav-font-size: ${store.config.navFontSize}px`,
+      `--nn-nav-font-size: ${getNavFontSize(
+        store.config.navFontSize,
+        store.config.navItemHeight,
+        store.config.navItemHeightScaleText
+      )}px`,
       `--nn-nav-line-height: ${store.config.navLineHeight}`,
       `--nn-list-font-size: ${store.config.listFontSize}px`,
-      `--nn-list-line-height: ${store.config.listLineHeight}`,
+      `--nn-compact-item-height: ${store.config.compactItemHeight}px`,
+      `--nn-compact-font-size: ${getCompactFontSize(
+        store.config.listFontSize,
+        store.config.compactItemHeight,
+        store.config.compactItemHeightScaleText
+      )}px`,
       `--nn-list-indent: ${store.config.listIndent}px`,
       `--nn-list-guide-display: ${store.config.listShowIndentGuides ? "block" : "none"}`,
       `--nn-preview-lines: ${store.effectiveAppearance.previewRows}`,
