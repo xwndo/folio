@@ -134,6 +134,12 @@ export type ListDensityMode = "standard" | "compact";
 export const COMPACT_ITEM_HEIGHT_RANGE = { min: 20, max: 40, step: 1 } as const;
 /** Bounds for the navigation row height slider (px). */
 export const NAV_ITEM_HEIGHT_RANGE = { min: 20, max: 40, step: 1 } as const;
+/** Bounds for the top-toolbar icon size slider (px). */
+export const TOOLBAR_ICON_SIZE_RANGE = { min: 12, max: 24, step: 1 } as const;
+/** Bounds for the top-toolbar icon gap slider (px). */
+export const TOOLBAR_ICON_GAP_RANGE = { min: 0, max: 12, step: 1 } as const;
+/** Bounds for the top-toolbar height slider (px); 0 means "follow icon size". */
+export const TOOLBAR_HEIGHT_RANGE = { min: 0, max: 64, step: 1 } as const;
 export type NoteGroupingMode = "folder" | "date" | "none";
 export type DualPaneOrientation = "horizontal" | "vertical";
 export type DesktopBackgroundMode = "separate" | "unified";
@@ -289,6 +295,14 @@ export interface NavigatorConfig {
   collapsedIds: string[];
   collapsedListGroupIds: string[];
   favoriteIds: string[];
+  /** Top-toolbar icon metrics, configured independently for each pane. */
+  navToolbarIconSize: number;
+  navToolbarIconGap: number;
+  listToolbarIconSize: number;
+  listToolbarIconGap: number;
+  /** Toolbar height (px); 0 = auto (follows this pane's icon size). */
+  navToolbarHeight: number;
+  listToolbarHeight: number;
   navToolbarButtons: NavToolbarButtonsConfig;
   listToolbarButtons: ListToolbarButtonsConfig;
 }
@@ -379,6 +393,12 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   collapsedIds: [],
   collapsedListGroupIds: [],
   favoriteIds: [],
+  navToolbarIconSize: 16,
+  navToolbarIconGap: 5,
+  listToolbarIconSize: 16,
+  listToolbarIconGap: 5,
+  navToolbarHeight: 0,
+  listToolbarHeight: 0,
   navToolbarButtons: {
     dualPane: true,
     reveal: true,

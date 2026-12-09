@@ -436,12 +436,16 @@
             class="nn-chevron-svg"
             class:is-collapsed={store.workspaceCollapsed}
             viewBox="0 0 16 16"
-            width="12"
-            height="12"
+            width="18"
+            height="18"
           >
             <path
-              fill="currentColor"
-              d="M4.2 5.5a.75.75 0 0 1 1.06 0L8 8.24l2.74-2.74a.75.75 0 1 1 1.06 1.06l-3.27 3.27a.75.75 0 0 1-1.06 0L4.2 6.56a.75.75 0 0 1 0-1.06Z"
+              d="M4.5 6.25 L8 9.75 L11.5 6.25"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
             />
           </svg>
         </button>
@@ -471,7 +475,7 @@
         <div
           class="nn-tree-children"
           class:has-guides={store.config.showIndentGuides}
-          style="--nn-guide-x: 16px"
+          style="--nn-guide-x: 22px"
           role="tree"
           aria-label={store.workspaceName}
         >
@@ -502,8 +506,8 @@
           onclick={() => (tagsSectionCollapsed = !tagsSectionCollapsed)}
         >
           <span class="nn-section-label">{store.t("tags")}</span>
-          <svg class="nn-chevron-svg" class:is-collapsed={tagsSectionCollapsed} viewBox="0 0 16 16" width="12" height="12">
-            <path fill="currentColor" d="M4.2 5.5a.75.75 0 0 1 1.06 0L8 8.24l2.74-2.74a.75.75 0 1 1 1.06 1.06l-3.27 3.27a.75.75 0 0 1-1.06 0L4.2 6.56a.75.75 0 0 1 0-1.06Z" />
+          <svg class="nn-chevron-svg" class:is-collapsed={tagsSectionCollapsed} viewBox="0 0 16 16" width="18" height="18">
+            <path d="M4.5 6.25 L8 9.75 L11.5 6.25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
 

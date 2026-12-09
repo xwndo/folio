@@ -222,8 +222,9 @@
   color: var(--nn-accent, var(--b3-theme-primary));
 }
 
-/* SiYuan renders its toolbar glyphs at 16px; match that visual weight.
-   Only the 14px tree icons grow, so 12/13px auxiliary glyphs stay untouched. */
+/* SiYuan renders its toolbar glyphs at 16px. Tree icons, settings chips and
+   secondary buttons keep that fixed size; only the two top toolbars override it
+   with their own per-pane icon-size variables (see NavigatorApp). */
 .nn-icon-btn svg,
 .nn-node-icon svg[width="14"],
 .nn-toolbar-btn-chip svg {
@@ -315,8 +316,9 @@
   flex-direction: column;
 }
 
+/* Aligns with the 22px chevron column + row gap. */
 .nn-favorite-subrow {
-  padding-left: 26px;
+  padding-left: 32px;
 }
 
 .nn-tree-row:hover {
@@ -365,12 +367,14 @@
   position: relative;
 }
 
+/* The guide column is centred under the chevron column (22px). Keep the
+   fallback and the per-level --nn-guide-x base in sync with that width. */
 .nn-tree-children.has-guides::before {
   content: "";
   position: absolute;
   top: 2px;
   bottom: 4px;
-  left: var(--nn-guide-x, 15px);
+  left: var(--nn-guide-x, 21px);
   width: 1px;
   background: var(--b3-border-color);
   opacity: 0.7;
@@ -381,8 +385,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border: none;
   background: transparent;
@@ -397,7 +401,7 @@
 }
 
 .nn-chevron-spacer {
-  width: 16px;
+  width: 22px;
   flex-shrink: 0;
 }
 
@@ -1449,23 +1453,64 @@
   text-decoration: underline;
 }
 
+/* Toolbar height is derived from this pane's icon size in auto mode
+   (see getToolbarHeight). max() also keeps a hard floor of icon + 12px so a
+   manually configured height can never clip the button boxes. */
 .nn-nav-toolbar {
   justify-content: space-between;
+  height: max(
+    var(--nn-nav-toolbar-height, 36px),
+    calc(var(--nn-nav-toolbar-icon-size, 16px) + 12px)
+  );
+}
+
+.nn-list-header {
+  height: max(
+    var(--nn-list-toolbar-height, 36px),
+    calc(var(--nn-list-toolbar-icon-size, 16px) + 12px)
+  );
 }
 
 .nn-nav-toolbar > .nn-icon-btn {
   flex-shrink: 0;
 }
 
-/* Wider gaps keep the 16px glyphs separated. When the sidebar is too narrow,
-   let the action strip scroll instead of clipping its trailing buttons. */
+/* Each pane's top toolbar owns its icon size and gap. The button box grows
+   with the glyph so larger icons are never clipped. */
+.nn-nav-toolbar .nn-icon-btn {
+  width: calc(var(--nn-nav-toolbar-icon-size, 16px) + 8px);
+  height: calc(var(--nn-nav-toolbar-icon-size, 16px) + 8px);
+}
+
+.nn-nav-toolbar .nn-icon-btn svg {
+  width: var(--nn-nav-toolbar-icon-size, 16px);
+  height: var(--nn-nav-toolbar-icon-size, 16px);
+}
+
+.nn-list-header .nn-icon-btn {
+  width: calc(var(--nn-list-toolbar-icon-size, 16px) + 8px);
+  height: calc(var(--nn-list-toolbar-icon-size, 16px) + 8px);
+}
+
+.nn-list-header .nn-icon-btn svg {
+  width: var(--nn-list-toolbar-icon-size, 16px);
+  height: var(--nn-list-toolbar-icon-size, 16px);
+}
+
+/* When the sidebar is too narrow, let the action strip scroll instead of
+   clipping its trailing buttons. */
 .nn-nav-toolbar .nn-header-actions {
+  gap: var(--nn-nav-toolbar-icon-gap, 5px);
   margin-left: auto;
   flex-shrink: 1;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+}
+
+.nn-list-header .nn-header-actions {
+  gap: var(--nn-list-toolbar-icon-gap, 5px);
 }
 
 .nn-nav-toolbar .nn-header-actions::-webkit-scrollbar {
@@ -1758,6 +1803,24 @@
   height: 42px;
   padding: 0 6px;
   gap: 4px;
+}
+
+/* Keep the 42px touch target as a floor, but still honour an auto/manual
+   toolbar height and larger toolbar icons on mobile. */
+.nn-shell.is-mobile .nn-nav-toolbar {
+  height: max(
+    42px,
+    var(--nn-nav-toolbar-height, 36px),
+    calc(var(--nn-nav-toolbar-icon-size, 16px) + 16px)
+  );
+}
+
+.nn-shell.is-mobile .nn-list-header {
+  height: max(
+    42px,
+    var(--nn-list-toolbar-height, 36px),
+    calc(var(--nn-list-toolbar-icon-size, 16px) + 16px)
+  );
 }
 
 .nn-shell.is-mobile .nn-icon-btn {

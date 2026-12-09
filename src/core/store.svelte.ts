@@ -46,6 +46,9 @@ import {
   DEFAULT_CONFIG,
   ICON_EFFECT_OPTIONS,
   NAV_ITEM_HEIGHT_RANGE,
+  TOOLBAR_HEIGHT_RANGE,
+  TOOLBAR_ICON_GAP_RANGE,
+  TOOLBAR_ICON_SIZE_RANGE,
   type DateNoteGroup,
   type DesktopBackgroundMode,
   type DocItem,
@@ -467,6 +470,42 @@ export class NavigatorStore {
           ? raw.navItemHeightScaleText
           : DEFAULT_CONFIG.navItemHeightScaleText,
       navIndent: clampSetting(raw.navIndent, DEFAULT_CONFIG.navIndent, 10, 22),
+      navToolbarIconSize: clampSetting(
+        raw.navToolbarIconSize,
+        DEFAULT_CONFIG.navToolbarIconSize,
+        TOOLBAR_ICON_SIZE_RANGE.min,
+        TOOLBAR_ICON_SIZE_RANGE.max
+      ),
+      navToolbarIconGap: clampSetting(
+        raw.navToolbarIconGap,
+        DEFAULT_CONFIG.navToolbarIconGap,
+        TOOLBAR_ICON_GAP_RANGE.min,
+        TOOLBAR_ICON_GAP_RANGE.max
+      ),
+      listToolbarIconSize: clampSetting(
+        raw.listToolbarIconSize,
+        DEFAULT_CONFIG.listToolbarIconSize,
+        TOOLBAR_ICON_SIZE_RANGE.min,
+        TOOLBAR_ICON_SIZE_RANGE.max
+      ),
+      listToolbarIconGap: clampSetting(
+        raw.listToolbarIconGap,
+        DEFAULT_CONFIG.listToolbarIconGap,
+        TOOLBAR_ICON_GAP_RANGE.min,
+        TOOLBAR_ICON_GAP_RANGE.max
+      ),
+      navToolbarHeight: clampSetting(
+        raw.navToolbarHeight,
+        DEFAULT_CONFIG.navToolbarHeight,
+        TOOLBAR_HEIGHT_RANGE.min,
+        TOOLBAR_HEIGHT_RANGE.max
+      ),
+      listToolbarHeight: clampSetting(
+        raw.listToolbarHeight,
+        DEFAULT_CONFIG.listToolbarHeight,
+        TOOLBAR_HEIGHT_RANGE.min,
+        TOOLBAR_HEIGHT_RANGE.max
+      ),
       listFontSize: clampSetting(raw.listFontSize, DEFAULT_CONFIG.listFontSize, 11, 16),
       compactItemHeight: clampSetting(
         raw.compactItemHeight,

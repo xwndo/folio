@@ -32,6 +32,7 @@ import {
   parseTags,
   resolveFolderAppearance,
   getScaledFontSizeByHeight,
+  getToolbarHeight,
   stripMarkdownForPreview,
   updateIalAttr,
 } from "../core/mapper";
@@ -1297,5 +1298,36 @@ describe("getNavFontSize / getScaledFontSizeByHeight", () => {
   it("defaults navigation row height scaling to on", () => {
     expect(DEFAULT_CONFIG.navItemHeight).toBe(28);
     expect(DEFAULT_CONFIG.navItemHeightScaleText).toBe(true);
+  });
+});
+
+describe("toolbar icon config defaults", () => {
+  it("keeps separate icon size and gap defaults for each pane", () => {
+    expect(DEFAULT_CONFIG.navToolbarIconSize).toBe(16);
+    expect(DEFAULT_CONFIG.navToolbarIconGap).toBe(5);
+    expect(DEFAULT_CONFIG.listToolbarIconSize).toBe(16);
+    expect(DEFAULT_CONFIG.listToolbarIconGap).toBe(5);
+  });
+
+  it("defaults both toolbar heights to auto (0)", () => {
+    expect(DEFAULT_CONFIG.navToolbarHeight).toBe(0);
+    expect(DEFAULT_CONFIG.listToolbarHeight).toBe(0);
+  });
+});
+
+describe("getToolbarHeight", () => {
+  it("keeps the original 36px bar at the default 16px icon in auto mode", () => {
+    expect(getToolbarHeight(0, 16)).toBe(36);
+  });
+
+  it("grows the bar together with the icon in auto mode", () => {
+    expect(getToolbarHeight(0, 12)).toBe(32);
+    expect(getToolbarHeight(0, 20)).toBe(40);
+    expect(getToolbarHeight(0, 24)).toBe(44);
+  });
+
+  it("lets a manual height override the automatic value", () => {
+    expect(getToolbarHeight(48, 16)).toBe(48);
+    expect(getToolbarHeight(30, 24)).toBe(30);
   });
 });

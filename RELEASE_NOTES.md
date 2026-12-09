@@ -1,6 +1,6 @@
-# Folio（书页）v0.4.9 更新说明 / Release Notes
+# Folio（书页）v0.4.10 更新说明 / Release Notes
 
-> 版本 v0.4.9 · 适用于思源笔记 3.0.0 及以上 · 安装包：`package.zip`
+> 版本 v0.4.10 · 适用于思源笔记 3.0.0 及以上 · 安装包：`package.zip`
 
 ---
 
@@ -8,35 +8,29 @@
 
 ### ✨ 新增功能
 
-**1. 设置面板全页分组化**
-「书页设置」的 6 个分页全部改为「加粗分组标题 + 圆角卡片」结构，共 14 个分组、60 个设置行：常规（布局 / 行为）、外观（图标 / 界面）、导航栏（工具栏 / 模块显示 / 外观 / 目录树显示）、列表栏（工具栏 / 排版与缩进 / 列表视图 / 列表分组 / 卡片内容）、日历与工具、关于。同类设置聚在一起，父子级关系一目了然。
+**1. 顶部工具栏图标大小 / 间距独立配置**
+导航栏与列表栏各有一套独立设置，互不干扰：
+- **图标大小**：12–24px，默认 16px；按钮框随图标同步放大，大图标不会被裁切。
+- **图标间距**：0–12px，默认 5px。
 
-**2. 图标效果新增「主文件夹区分」**
-在「思源原版（不修改）」「统一文件夹」之外新增第三款效果：顶层笔记本（主文件夹）可单独指定一种文件夹图标样式，下层子文件夹沿用另一种样式；两者共用线框 / 加粗线框 / 实心 / 圆角抽屉 / 层叠 5 种样式，按钮内实时预览。仍是纯显示层效果，不写回思源图标数据。
+设置位于各分页的「工具栏」分组，滑块带数值显示与恢复默认按钮。文件树节点图标、设置页按钮芯片与卡片悬浮操作保持原尺寸，不受影响。
 
-**3. 紧凑视图改造（参考 Notebook Navigator）**
-- **紧凑**成为默认列表视图；「标准卡片 / 紧凑单行」更名为「**紧凑 / 卡片**」，且紧凑在前、卡片在后；工具栏外观菜单补充分组标题与子项缩进层级。
-- 新增独立「列表视图」分组：默认视图下拉，其下两个子设置——**精简项目高度**（20–40px，默认 28px，桌面与移动端生效，带数值显示与恢复默认）与**随精简高度缩放文本**开关。
-- 移除旧的「列表行距」设置；紧凑卡片改为固定高度、垂直居中、标题强制单行。
-
-**4. 导航栏外观按原版思路重做**
-- 原「目录树外观」拆为「**外观**」（显示缩进参考线、树形缩进、行高、**随行高调整文字大小**、基础字号、行距）与「**目录树显示**」（彩虹配色、文档计数、区分计数）。
-- 滑块统一为「数值 + 滑块 + 恢复默认圆钮」，与列表栏配置规划一致；行高范围由 24–36px 扩展到 **20–40px**。
-- 新增「**随行高调整文字大小**」：降低行高时导航文字同步缩小，增大行高时略微放大（≤24px −1、≤22px −2、≥32px +1、≥36px +2，限制在 10–18px）；「导航栏字体大小」作为基础字号。缩放算法与列表栏紧凑高度共用。
+**2. 工具栏高度随图标大小联动（并可手动指定）**
+每栏新增独立的「工具栏高度」设置：默认「**自动**」时高度 = 图标大小 + 20px（默认 16px 图标对应原来的 36px，图标调到 24px 时自动变为 44px）；也可手动指定 0–64px 固定高度。即使手动设得偏小，也会保底 `图标 + 12px` 避免按钮被裁切；移动端保留 42px 触控下限并同样跟随图标变化。
 
 ### 🛠 优化与修复
 
-- 导航行 `min-height` 的文字兜底由「字号 × 行距 + 6px」收窄到「+ 2px」，缩小行高时行高才真正生效；移动端 36px 触控保底不变。
-- 设置项新增合法值校验（导航行高、树形缩进、两项文字缩放开关），旧配置缺失或越界时自动回退默认值。
-- 中英文界面文案完整同步（各 294 键）。
+- **导航栏目录箭头明显放大加粗**：展开 / 折叠箭头从 12px 提升到 **18px**，改为圆头描边线（`stroke-width: 2`）。导航页 4 处箭头（笔记本树、标签树、工作区、标签分区）统一生效；按钮框、子级缩进引导线与收藏夹层级同步放宽对齐，放大后不会错位。列表栏分组箭头保持原样。
+- 新增的图标与高度配置均做合法值校验，旧配置缺失或越界时自动回退默认值。
+- 中英文界面文案完整同步（各 304 键）。
 
 ### ✅ 验证
 
-`svelte-check` 0 错误 0 警告 · Vitest 46/46 通过 · Vite 构建与 `package.zip` 打包成功。
+`svelte-check` 0 错误 0 警告 · Vitest 51/51 通过 · Vite 构建与 `package.zip` 打包成功。
 
 ### 📦 安装与升级
 
-下载 `package.zip`，解压到思源工作空间 `data/plugins/folio/` 覆盖旧文件后在设置中重新启用插件；已保存的配置会保留，新增设置项自动使用默认值。升级请注意：**列表行距设置已移除**，紧凑视图现为默认；如需卡片视图，可在列表栏「列表视图」或工具栏外观菜单中切换。
+下载 `package.zip`，解压到思源工作空间 `data/plugins/folio/` 覆盖旧文件后在设置中重新启用插件；已保存的配置会保留，新增设置项自动使用默认值（图标 16px / 间距 5px / 高度「自动」）。本次升级不改变默认界面布局，仅在主动调整新设置后生效。
 
 ---
 
@@ -44,21 +38,19 @@
 
 ### ✨ New
 
-- **Grouped settings everywhere** — All six settings tabs now use titled, rounded cards: 14 groups / 60 rows across General, Appearance, Navigation, List, Calendar & Tools, and About.
-- **Third icon effect: Distinct Root Folder** — Root notebooks can use their own folder icon style while subfolders keep another; both share the 5 live-preview styles. Display-only, SiYuan icon data is never modified.
-- **Notebook Navigator-style compact view** — **Compact is now the default**; "Standard Cards / Compact Single Line" renamed to **Compact / Cards** (compact first), with grouped headings and indented children in the appearance menu. A new **List View** group adds a **Compact Item Height** slider (20–40px, default 28px, with value + reset) and a **Scale Text with Compact Height** toggle. The old list line-spacing setting is removed; compact cards now use a fixed, vertically centered height.
-- **Navigation Appearance group** — Split into **Appearance** (indent guides, tree indent, row height, **Scale Text with Row Height**, base font size, line spacing) and **Tree Display** (rainbow accents, counts). Sliders show their value and a reset button. Row height range widened to **20–40px**; the new toggle scales navigation text down for shorter rows and up for taller rows (≤24px −1, ≤22px −2, ≥32px +1, ≥36px +2, clamped 10–18px) using the same steps as compact list rows.
+- **Independent toolbar icon size & gap per pane** — The navigation and list panes each get their own **Icon Size** (12–24px, default 16px) and **Icon Gap** (0–12px, default 5px) sliders in the Toolbar group. Button boxes scale with the glyph so large icons are never clipped. Tree node icons, settings chips and card hover actions keep their original size.
+- **Toolbar height that follows the icon size** — Each pane also gets its own **Toolbar Height** setting. Auto (the default) resolves to icon size + 20px (16px → the original 36px bar; 24px → 44px); a manual 0–64px value overrides it. A CSS floor of icon + 12px prevents clipping, and mobile keeps its 42px touch target while still following the icon.
 
 ### 🛠 Improvements & Fixes
 
-- Navigation row `min-height` fallback narrowed from `font × line-height + 6px` to `+ 2px`, so lowering row height actually compresses rows; the 36px mobile touch floor is unchanged.
-- Config values are validated on load (row height, tree indent, both text-scaling toggles), with automatic fallback to defaults.
-- Full zh_CN / en_US translation coverage (294 keys each).
+- **Larger, bolder navigation chevrons** — All four navigation chevrons (notebook tree, tag tree, workspace and tag section) grow from 12px to **18px** with a round-capped 2px stroke. The button box, indent guides and favorites indentation were widened in sync, so hierarchy alignment stays correct. List-pane group chevrons are unchanged.
+- New icon and height settings are validated on load, with automatic fallback to defaults for missing or out-of-range values.
+- Full zh_CN / en_US translation coverage (304 keys each).
 
 ### ✅ Verification
 
-`svelte-check`: 0 errors / 0 warnings · Vitest: 46/46 passing · Vite build and `package.zip` packaging succeeded.
+`svelte-check`: 0 errors / 0 warnings · Vitest: 51/51 passing · Vite build and `package.zip` packaging succeeded.
 
 ### 📦 Install / Upgrade
 
-Download `package.zip` and extract it over `data/plugins/folio/` in your SiYuan workspace, then re-enable the plugin. Existing settings are preserved; new options use their defaults. Note: the list line-spacing setting was removed and **Compact is now the default view** — switch to Cards in List View settings or the toolbar appearance menu if you prefer cards.
+Download `package.zip` and extract it over `data/plugins/folio/` in your SiYuan workspace, then re-enable the plugin. Existing settings are preserved; new options use their defaults (16px icons / 5px gap / Auto height). This release does not change the default layout — the new settings only take effect when you adjust them.

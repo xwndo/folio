@@ -16,6 +16,9 @@
     DEFAULT_CONFIG,
     ICON_EFFECT_OPTIONS,
     NAV_ITEM_HEIGHT_RANGE,
+    TOOLBAR_HEIGHT_RANGE,
+    TOOLBAR_ICON_GAP_RANGE,
+    TOOLBAR_ICON_SIZE_RANGE,
     type IconEffect,
     type ListToolbarButtonsConfig,
     type NavToolbarButtonsConfig,
@@ -261,6 +264,111 @@
                   </svg>
                 </button>
               {/each}
+            </div>
+          </div>
+
+          <div class="nn-setting-row is-stack-mobile">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingNavToolbarIconSize")}</div>
+              <div class="nn-setting-desc">{store.t("settingToolbarIconSizeDesc")}</div>
+            </div>
+            <div class="nn-setting-control-row">
+              <span class="nn-setting-value">{store.config.navToolbarIconSize}px</span>
+              <input
+                type="range"
+                min={TOOLBAR_ICON_SIZE_RANGE.min}
+                max={TOOLBAR_ICON_SIZE_RANGE.max}
+                step={TOOLBAR_ICON_SIZE_RANGE.step}
+                value={store.config.navToolbarIconSize}
+                oninput={(e) =>
+                  store.updateConfig({
+                    navToolbarIconSize: Number(e.currentTarget.value),
+                  })}
+              />
+              <button
+                type="button"
+                class="nn-setting-reset-btn"
+                title={store.t("settingResetToDefault")}
+                aria-label={store.t("settingResetToDefault")}
+                onclick={() =>
+                  store.updateConfig({
+                    navToolbarIconSize: DEFAULT_CONFIG.navToolbarIconSize,
+                  })}
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 8a5 5 0 1 0 1.5-3.6M3 3.2v2.2h2.2" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="nn-setting-row is-stack-mobile">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingNavToolbarIconGap")}</div>
+              <div class="nn-setting-desc">{store.t("settingToolbarIconGapDesc")}</div>
+            </div>
+            <div class="nn-setting-control-row">
+              <span class="nn-setting-value">{store.config.navToolbarIconGap}px</span>
+              <input
+                type="range"
+                min={TOOLBAR_ICON_GAP_RANGE.min}
+                max={TOOLBAR_ICON_GAP_RANGE.max}
+                step={TOOLBAR_ICON_GAP_RANGE.step}
+                value={store.config.navToolbarIconGap}
+                oninput={(e) =>
+                  store.updateConfig({
+                    navToolbarIconGap: Number(e.currentTarget.value),
+                  })}
+              />
+              <button
+                type="button"
+                class="nn-setting-reset-btn"
+                title={store.t("settingResetToDefault")}
+                aria-label={store.t("settingResetToDefault")}
+                onclick={() =>
+                  store.updateConfig({
+                    navToolbarIconGap: DEFAULT_CONFIG.navToolbarIconGap,
+                  })}
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 8a5 5 0 1 0 1.5-3.6M3 3.2v2.2h2.2" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="nn-setting-row is-stack-mobile">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingNavToolbarHeight")}</div>
+              <div class="nn-setting-desc">{store.t("settingToolbarHeightDesc")}</div>
+            </div>
+            <div class="nn-setting-control-row">
+              <span class="nn-setting-value">{store.config.navToolbarHeight === 0 ? store.t("settingToolbarHeightAuto") : store.config.navToolbarHeight + "px"}</span>
+              <input
+                type="range"
+                min={TOOLBAR_HEIGHT_RANGE.min}
+                max={TOOLBAR_HEIGHT_RANGE.max}
+                step={TOOLBAR_HEIGHT_RANGE.step}
+                value={store.config.navToolbarHeight}
+                oninput={(e) =>
+                  store.updateConfig({
+                    navToolbarHeight: Number(e.currentTarget.value),
+                  })}
+              />
+              <button
+                type="button"
+                class="nn-setting-reset-btn"
+                title={store.t("settingResetToDefault")}
+                aria-label={store.t("settingResetToDefault")}
+                onclick={() =>
+                  store.updateConfig({
+                    navToolbarHeight: DEFAULT_CONFIG.navToolbarHeight,
+                  })}
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 8a5 5 0 1 0 1.5-3.6M3 3.2v2.2h2.2" />
+                </svg>
+              </button>
             </div>
           </div>
         </div>
@@ -606,6 +714,111 @@
                   </svg>
                 </button>
               {/each}
+            </div>
+          </div>
+
+          <div class="nn-setting-row is-stack-mobile">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingListToolbarIconSize")}</div>
+              <div class="nn-setting-desc">{store.t("settingToolbarIconSizeDesc")}</div>
+            </div>
+            <div class="nn-setting-control-row">
+              <span class="nn-setting-value">{store.config.listToolbarIconSize}px</span>
+              <input
+                type="range"
+                min={TOOLBAR_ICON_SIZE_RANGE.min}
+                max={TOOLBAR_ICON_SIZE_RANGE.max}
+                step={TOOLBAR_ICON_SIZE_RANGE.step}
+                value={store.config.listToolbarIconSize}
+                oninput={(e) =>
+                  store.updateConfig({
+                    listToolbarIconSize: Number(e.currentTarget.value),
+                  })}
+              />
+              <button
+                type="button"
+                class="nn-setting-reset-btn"
+                title={store.t("settingResetToDefault")}
+                aria-label={store.t("settingResetToDefault")}
+                onclick={() =>
+                  store.updateConfig({
+                    listToolbarIconSize: DEFAULT_CONFIG.listToolbarIconSize,
+                  })}
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 8a5 5 0 1 0 1.5-3.6M3 3.2v2.2h2.2" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="nn-setting-row is-stack-mobile">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingListToolbarIconGap")}</div>
+              <div class="nn-setting-desc">{store.t("settingToolbarIconGapDesc")}</div>
+            </div>
+            <div class="nn-setting-control-row">
+              <span class="nn-setting-value">{store.config.listToolbarIconGap}px</span>
+              <input
+                type="range"
+                min={TOOLBAR_ICON_GAP_RANGE.min}
+                max={TOOLBAR_ICON_GAP_RANGE.max}
+                step={TOOLBAR_ICON_GAP_RANGE.step}
+                value={store.config.listToolbarIconGap}
+                oninput={(e) =>
+                  store.updateConfig({
+                    listToolbarIconGap: Number(e.currentTarget.value),
+                  })}
+              />
+              <button
+                type="button"
+                class="nn-setting-reset-btn"
+                title={store.t("settingResetToDefault")}
+                aria-label={store.t("settingResetToDefault")}
+                onclick={() =>
+                  store.updateConfig({
+                    listToolbarIconGap: DEFAULT_CONFIG.listToolbarIconGap,
+                  })}
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 8a5 5 0 1 0 1.5-3.6M3 3.2v2.2h2.2" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="nn-setting-row is-stack-mobile">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingListToolbarHeight")}</div>
+              <div class="nn-setting-desc">{store.t("settingToolbarHeightDesc")}</div>
+            </div>
+            <div class="nn-setting-control-row">
+              <span class="nn-setting-value">{store.config.listToolbarHeight === 0 ? store.t("settingToolbarHeightAuto") : store.config.listToolbarHeight + "px"}</span>
+              <input
+                type="range"
+                min={TOOLBAR_HEIGHT_RANGE.min}
+                max={TOOLBAR_HEIGHT_RANGE.max}
+                step={TOOLBAR_HEIGHT_RANGE.step}
+                value={store.config.listToolbarHeight}
+                oninput={(e) =>
+                  store.updateConfig({
+                    listToolbarHeight: Number(e.currentTarget.value),
+                  })}
+              />
+              <button
+                type="button"
+                class="nn-setting-reset-btn"
+                title={store.t("settingResetToDefault")}
+                aria-label={store.t("settingResetToDefault")}
+                onclick={() =>
+                  store.updateConfig({
+                    listToolbarHeight: DEFAULT_CONFIG.listToolbarHeight,
+                  })}
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 8a5 5 0 1 0 1.5-3.6M3 3.2v2.2h2.2" />
+                </svg>
+              </button>
             </div>
           </div>
 

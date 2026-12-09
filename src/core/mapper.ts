@@ -1488,3 +1488,12 @@ export function getNavFontSize(
 ): number {
   return getScaledFontSizeByHeight(baseFontSize, navItemHeight, scaleText);
 }
+
+/**
+ * Resolved height of a pane's top toolbar. A configured height of 0 means
+ * "auto": keep the original 36px at the default 16px glyph and grow the bar
+ * by 1px for every 1px the icon grows, so larger icons are never cramped.
+ */
+export function getToolbarHeight(configuredHeight: number, iconSize: number): number {
+  return configuredHeight > 0 ? configuredHeight : iconSize + 20;
+}

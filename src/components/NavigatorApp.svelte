@@ -8,6 +8,7 @@
     decideSwipeTarget,
     getCompactFontSize,
     getNavFontSize,
+    getToolbarHeight,
   } from "../core/mapper";
   import type { NavigatorStore } from "../core/store.svelte";
 
@@ -62,6 +63,18 @@
   let shellStyle = $derived(
     [
       `--nn-nav-item-height: ${store.config.navItemHeight}px`,
+      `--nn-nav-toolbar-icon-size: ${store.config.navToolbarIconSize}px`,
+      `--nn-nav-toolbar-icon-gap: ${store.config.navToolbarIconGap}px`,
+      `--nn-nav-toolbar-height: ${getToolbarHeight(
+        store.config.navToolbarHeight,
+        store.config.navToolbarIconSize
+      )}px`,
+      `--nn-list-toolbar-icon-size: ${store.config.listToolbarIconSize}px`,
+      `--nn-list-toolbar-icon-gap: ${store.config.listToolbarIconGap}px`,
+      `--nn-list-toolbar-height: ${getToolbarHeight(
+        store.config.listToolbarHeight,
+        store.config.listToolbarIconSize
+      )}px`,
       `--nn-nav-indent: ${store.config.navIndent}px`,
       `--nn-nav-font-size: ${getNavFontSize(
         store.config.navFontSize,
