@@ -4,6 +4,7 @@ import {
   buildDocItems,
   buildFileTreeDocRow,
   buildHybridTree,
+  buildOptimisticMoveRows,
   buildTagTree,
   clampSwipeDelta,
   computeSinglePaneProgress,
@@ -12,6 +13,7 @@ import {
   escapeSqlString,
   extractFirstMarkdownImage,
   extractTitleImgUrl,
+  filterBatchMoveIds,
   filterNotebookRootDocs,
   filterOutDeletedRows,
   findIncompleteSqlNotebooks,
@@ -21,20 +23,27 @@ import {
   formatSiyuanTimestamp,
   getCompactFontSize,
   getDateActivityMap,
+  getDocClickModifier,
   getGroupedNotesForSelection,
   getNavFontSize,
   getNotesForSelection,
   getWorkspaceName,
   groupNotesByDate,
+  mergePendingCreates,
   mergeSqlAndTreeRows,
   parseDocPath,
   parseIal,
   parseTags,
+  reconcilePendingMoves,
+  resolveDocSelection,
   resolveFolderAppearance,
+  resolveNativeMenuItems,
+  shouldOpenNativeContextMenu,
   getScaledFontSizeByHeight,
   getToolbarHeight,
   stripMarkdownForPreview,
   updateIalAttr,
+  type PendingCreate,
 } from "../core/mapper";
 import { DEFAULT_CONFIG, type RawDocRow, type SiyuanNotebook } from "../core/types";
 
@@ -1329,5 +1338,342 @@ describe("getToolbarHeight", () => {
   it("lets a manual height override the automatic value", () => {
     expect(getToolbarHeight(48, 16)).toBe(48);
     expect(getToolbarHeight(30, 24)).toBe(30);
+  });
+});
+
+describe("mergePendingCreates", () => {
+  const makeRow = (id: string): RawDocRow => ({
+    id,
+    box: "nb-1",
+    path: `/${id}.sy`,
+    hpath: "/Test",
+    content: "Test",
+    created: "20261209120000",
+    updated: "20261209120000",
+    ial: `{: id="${id}"}`,
+  });
+  const pendingOf = (id: string, expiresAt = 20000): Map<string, PendingCreate> =>
+    new Map([[id, { docId: id, row: makeRow(id), expiresAt }]]);
+
+  it("keeps the optimistic row until the SQL index reports it", () => {
+    const pending = pendingOf("new-1");
+    const rows = [makeRow("existing")];
+    const merged = mergePendingCreates(rows, pending, {
+      now: 10000,
+      reconciledDocIds: new Set(["existing"]),
+    });
+    expect(merged.map((r) => r.id)).toEqual(["existing", "new-1"]);
+    expect(pending.size).toBe(1);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("drops the pending entry once SQL contains the real row", () => {
+    const pending = pendingOf("new-1");
+    const merged = mergePendingCreates([makeRow("new-1")], pending, {
+      now: 10000,
+      reconciledDocIds: new Set(["new-1"]),
+    });
+    expect(merged.map((r) => r.id)).toEqual(["new-1"]);
+    expect(pending.size).toBe(0);
+  });
+
+  it("expires stale entries and never duplicates a present row", () => {
+    const pending = new Map<string, PendingCreate>([
+      ["stale", { docId: "stale", row: makeRow("stale"), expiresAt: 500 }],
+      ["present", { docId: "present", row: makeRow("present"), expiresAt: 20000 }],
+    ]);
+    const merged = mergePendingCreates([makeRow("present")], pending, {
+      now: 10000,
+      reconciledDocIds: new Set(),
+    });
+    expect(merged.map((r) => r.id)).toEqual(["present"]);
+    expect(pending.has("stale")).toBe(false);
+    expect(pending.size).toBe(1);
+  });
+
+  it("returns the original array untouched when nothing is pending", () => {
+    const rows = [makeRow("a")];
+    expect(mergePendingCreates(rows, new Map<string, PendingCreate>(), { now: 10000 })).toBe(rows);
+  });
+});
+
+describe("resolveDocSelection / getDocClickModifier", () => {
+  const order = ["a", "b", "c", "d", "e"];
+  const empty = { selectedIds: [], anchorId: null };
+
+  it("maps modifier keys to selection modes", () => {
+    expect(getDocClickModifier({ shiftKey: false, ctrlKey: false, metaKey: false })).toBe("single");
+    expect(getDocClickModifier({ shiftKey: false, ctrlKey: true, metaKey: false })).toBe("toggle");
+    expect(getDocClickModifier({ shiftKey: false, ctrlKey: false, metaKey: true })).toBe("toggle");
+    expect(getDocClickModifier({ shiftKey: true, ctrlKey: true, metaKey: false })).toBe("range");
+    expect(
+      getDocClickModifier({ shiftKey: false, ctrlKey: false, metaKey: false, altKey: true })
+    ).toBe("split");
+  });
+
+  it("a plain click clears the selection and moves the anchor", () => {
+    expect(resolveDocSelection({ selectedIds: ["a", "c"], anchorId: "a" }, "d", order, "single"))
+      .toEqual({ selectedIds: [], anchorId: "d" });
+  });
+
+  it("Ctrl/Cmd toggles one item without disturbing the rest", () => {
+    const first = resolveDocSelection(empty, "b", order, "toggle");
+    expect(first).toEqual({ selectedIds: ["b"], anchorId: "b" });
+    const second = resolveDocSelection(first, "d", order, "toggle");
+    expect(second.selectedIds).toEqual(["b", "d"]);
+    const third = resolveDocSelection(second, "b", order, "toggle");
+    expect(third.selectedIds).toEqual(["d"]);
+    expect(third.anchorId).toBe("b");
+  });
+
+  it("Shift selects the inclusive visible range from the anchor", () => {
+    const start = resolveDocSelection(empty, "b", order, "toggle");
+    expect(resolveDocSelection(start, "e", order, "range").selectedIds).toEqual(["b", "c", "d", "e"]);
+    expect(resolveDocSelection(start, "a", order, "range").selectedIds).toEqual(["a", "b"]);
+  });
+
+  it("falls back to a single item when the anchor is no longer visible", () => {
+    expect(resolveDocSelection({ selectedIds: ["z"], anchorId: "z" }, "c", order, "range"))
+      .toEqual({ selectedIds: ["c"], anchorId: "c" });
+  });
+
+  it("split also dismisses the multi-selection", () => {
+    expect(resolveDocSelection({ selectedIds: ["a", "b"], anchorId: "a" }, "c", order, "split"))
+      .toEqual({ selectedIds: [], anchorId: "c" });
+  });
+});
+
+describe("filterBatchMoveIds", () => {
+  const ancestors = new Map<string, string[]>([
+    ["root", []],
+    ["child", ["root"]],
+    ["grandchild", ["root", "child"]],
+    ["other", []],
+    ["target", ["root"]],
+    ["targetChild", ["root", "target"]],
+  ]);
+
+  it("de-duplicates and keeps every source when there is no target", () => {
+    expect(filterBatchMoveIds(["a", "a", "b"], undefined, ancestors)).toEqual(["a", "b"]);
+  });
+
+  it("drops the target itself and its ancestors", () => {
+    expect(filterBatchMoveIds(["root", "child", "target", "other"], "target", ancestors))
+      .toEqual(["child", "other"]);
+  });
+
+  it("drops sources that are descendants of the target", () => {
+    expect(filterBatchMoveIds(["other", "targetChild", "child"], "target", ancestors))
+      .toEqual(["other", "child"]);
+  });
+});
+
+describe("shouldOpenNativeContextMenu", () => {
+  it("is true only when Ctrl or Cmd is held", () => {
+    expect(shouldOpenNativeContextMenu({ ctrlKey: false, metaKey: false })).toBe(false);
+    expect(shouldOpenNativeContextMenu({ ctrlKey: true, metaKey: false })).toBe(true);
+    expect(shouldOpenNativeContextMenu({ ctrlKey: false, metaKey: true })).toBe(true);
+    expect(shouldOpenNativeContextMenu({ ctrlKey: true, metaKey: true })).toBe(true);
+  });
+});
+
+describe("resolveNativeMenuItems", () => {
+  const docById = new Map<string, { id: string; notebookId: string }>([
+    ["a", { id: "a", notebookId: "box1" }],
+    ["b", { id: "b", notebookId: "box1" }],
+    ["c", { id: "c", notebookId: "box2" }],
+  ]);
+
+  it("targets only the right-clicked doc without an active selection", () => {
+    expect(resolveNativeMenuItems("b", "box1", [], docById)).toEqual([
+      { notebookId: "box1", id: "b" },
+    ]);
+  });
+
+  it("targets only the right-clicked doc when it is not part of the selection", () => {
+    expect(resolveNativeMenuItems("z", "box1", ["a", "b"], docById)).toEqual([
+      { notebookId: "box1", id: "z" },
+    ]);
+  });
+
+  it("passes the whole selection, right-clicked doc first, when it is selected", () => {
+    expect(resolveNativeMenuItems("b", "box1", ["a", "b", "c"], docById)).toEqual([
+      { notebookId: "box1", id: "b" },
+      { notebookId: "box1", id: "a" },
+      { notebookId: "box2", id: "c" },
+    ]);
+  });
+
+  it("deduplicates ids and skips ids missing from the tree", () => {
+    expect(resolveNativeMenuItems("b", "box1", ["b", "a", "a", "ghost", "c"], docById)).toEqual([
+      { notebookId: "box1", id: "b" },
+      { notebookId: "box1", id: "a" },
+      { notebookId: "box2", id: "c" },
+    ]);
+  });
+});
+
+describe("reconcilePendingMoves (moved docs must not blink out)", () => {
+  const row = (id: string, path: string, box = "nb-1"): RawDocRow => ({
+    id,
+    box,
+    path,
+    hpath: `/${id}`,
+    content: id,
+    created: "20261209120000",
+    updated: "20261209120000",
+  });
+
+  const oldRoot = row("doc", "/nb-1/old/doc.sy");
+  const newRoot = row("doc", "/nb-1/target/doc.sy");
+
+  it("keeps the authoritative server row once the index reports the destination", () => {
+    // Regression: the old code filtered the id out and then `continue`d without
+    // re-adding it, so a committed move made the document vanish until a manual refresh.
+    const result = reconcilePendingMoves([newRoot, row("other", "/nb-1/other.sy")], [
+      ["doc", { ids: new Set(["doc"]), originalRows: [oldRoot], newRows: [newRoot] }],
+    ]);
+    expect(result.rows.map((r) => r.id).sort()).toEqual(["doc", "other"]);
+    expect(result.rows.find((r) => r.id === "doc")?.path).toBe("/nb-1/target/doc.sy");
+    expect(result.reconciledKeys).toEqual(["doc"]);
+  });
+
+  it("treats a changed path as committed even when it differs slightly from the placeholder", () => {
+    const server = row("doc", "/nb-1/target/doc-renamed.sy");
+    const result = reconcilePendingMoves([server], [
+      ["doc", { ids: new Set(["doc"]), originalRows: [oldRoot], newRows: [newRoot] }],
+    ]);
+    expect(result.rows.map((r) => r.id)).toEqual(["doc"]);
+    expect(result.rows[0].path).toBe("/nb-1/target/doc-renamed.sy");
+    expect(result.reconciledKeys).toEqual(["doc"]);
+  });
+
+  it("falls back to the optimistic row while SQL still reports the old path", () => {
+    const result = reconcilePendingMoves([oldRoot], [
+      ["doc", { ids: new Set(["doc"]), originalRows: [oldRoot], newRows: [newRoot] }],
+    ]);
+    expect(result.rows.map((r) => r.id)).toEqual(["doc"]);
+    expect(result.rows[0].path).toBe("/nb-1/target/doc.sy");
+    expect(result.reconciledKeys).toEqual([]);
+  });
+
+  it("keeps the optimistic row when the moved id is not indexed at all yet", () => {
+    const result = reconcilePendingMoves([row("other", "/nb-1/other.sy")], [
+      ["doc", { ids: new Set(["doc"]), originalRows: [oldRoot], newRows: [newRoot] }],
+    ]);
+    expect(result.rows.map((r) => r.id).sort()).toEqual(["doc", "other"]);
+    expect(result.rows.find((r) => r.id === "doc")?.path).toBe("/nb-1/target/doc.sy");
+    expect(result.reconciledKeys).toEqual([]);
+  });
+
+  it("keeps the pre-move rows visible while the kernel call is still in flight", () => {
+    const result = reconcilePendingMoves([oldRoot, row("other", "/nb-1/other.sy")], [
+      ["doc", { ids: new Set(["doc"]), originalRows: [oldRoot], newRows: null }],
+    ]);
+    expect(result.rows.map((r) => r.id).sort()).toEqual(["doc", "other"]);
+    expect(result.rows.find((r) => r.id === "doc")?.path).toBe("/nb-1/old/doc.sy");
+    expect(result.reconciledKeys).toEqual([]);
+  });
+
+  it("reconciles a whole moved subtree without dropping descendants", () => {
+    const oldChild = row("child", "/nb-1/old/doc/child.sy");
+    const newChild = row("child", "/nb-1/target/doc/child.sy");
+    const result = reconcilePendingMoves([newRoot, newChild], [
+      [
+        "doc",
+        {
+          ids: new Set(["doc", "child"]),
+          originalRows: [oldRoot, oldChild],
+          newRows: [newRoot, newChild],
+        },
+      ],
+    ]);
+    expect(result.rows.map((r) => r.id).sort()).toEqual(["child", "doc"]);
+    expect(result.reconciledKeys).toEqual(["doc"]);
+  });
+
+  it("does not reconcile when only part of a subtree has committed", () => {
+    const oldChild = row("child", "/nb-1/old/doc/child.sy");
+    const newChild = row("child", "/nb-1/target/doc/child.sy");
+    const result = reconcilePendingMoves([newRoot, oldChild], [
+      [
+        "doc",
+        {
+          ids: new Set(["doc", "child"]),
+          originalRows: [oldRoot, oldChild],
+          newRows: [newRoot, newChild],
+        },
+      ],
+    ]);
+    expect(result.rows.find((r) => r.id === "doc")?.path).toBe("/nb-1/target/doc.sy");
+    expect(result.rows.find((r) => r.id === "child")?.path).toBe("/nb-1/target/doc/child.sy");
+    expect(result.reconciledKeys).toEqual([]);
+  });
+
+  it("returns fetched rows untouched when there are no pending moves", () => {
+    const rows = [row("a", "/a.sy")];
+    expect(reconcilePendingMoves(rows, [])).toEqual({ rows, reconciledKeys: [] });
+  });
+
+  it("ignores a server row from a different notebook", () => {
+    const stale = row("doc", "/nb-1/old/doc.sy", "nb-old");
+    const result = reconcilePendingMoves([stale], [
+      ["doc", { ids: new Set(["doc"]), originalRows: [oldRoot], newRows: [newRoot] }],
+    ]);
+    expect(result.rows[0].path).toBe("/nb-1/target/doc.sy");
+    expect(result.reconciledKeys).toEqual([]);
+  });
+});
+
+describe("buildOptimisticMoveRows (moved folder keeps its hierarchy)", () => {
+  const row = (id: string, path: string, hpath: string): RawDocRow => ({
+    id,
+    box: "nb-1",
+    path,
+    hpath,
+    content: id,
+    created: "20261209120000",
+    updated: "20261209120000",
+  });
+
+  it("rebases descendants under the new root path instead of flattening them", () => {
+    const original = [
+      row("folder", "/nb-1/old/folder.sy", "/Old/Folder"),
+      row("child", "/nb-1/old/folder/child.sy", "/Old/Folder/Child"),
+      row("grand", "/nb-1/old/folder/child/grand.sy", "/Old/Folder/Child/Grand"),
+    ];
+    const result = buildOptimisticMoveRows(
+      original,
+      "folder",
+      "/nb-1/target/folder.sy",
+      "nb-1",
+      "/Target"
+    );
+    expect(result.map((r) => r.path)).toEqual([
+      "/nb-1/target/folder.sy",
+      "/nb-1/target/folder/child.sy",
+      "/nb-1/target/folder/child/grand.sy",
+    ]);
+    expect(result.map((r) => r.hpath)).toEqual([
+      "/Target/Folder",
+      "/Target/Folder/Child",
+      "/Target/Folder/Child/Grand",
+    ]);
+    expect(result.every((r) => r.box === "nb-1")).toBe(true);
+  });
+
+  it("handles a cross-notebook move to a notebook root", () => {
+    const result = buildOptimisticMoveRows(
+      [row("doc", "/nb-old/doc.sy", "/Doc")],
+      "doc",
+      "/nb-new/doc.sy",
+      "nb-new",
+      ""
+    );
+    expect(result[0]).toMatchObject({
+      box: "nb-new",
+      path: "/nb-new/doc.sy",
+      hpath: "/Doc",
+    });
   });
 });

@@ -127,14 +127,18 @@
   function isSameLevelDoc(): boolean {
     const payload = store.draggingPayload;
     if (!payload || !node.docId) return false;
-    const dragged = store.treeData.docById.get(payload.docId);
     const target = store.treeData.docById.get(node.docId);
-    return Boolean(
-      dragged &&
-        target &&
-        dragged.notebookId === target.notebookId &&
-        dragged.parentDocId === target.parentDocId
-    );
+    if (!target) return false;
+    // A batch drag only reorders when every selected doc shares the target's parent.
+    const ids = [payload.docId, ...(payload.extraDocIds ?? [])];
+    return ids.every((id) => {
+      const dragged = store.treeData.docById.get(id);
+      return Boolean(
+        dragged &&
+          dragged.notebookId === target.notebookId &&
+          dragged.parentDocId === target.parentDocId
+      );
+    });
   }
 
   function handleDragStart(event: DragEvent) {
@@ -220,9 +224,9 @@
     if (!payload) return;
 
     if (node.kind !== "notebook" && node.docId && pos !== "into" && isSameLevelDoc()) {
-      void store.reorderDocToTarget(payload, node.docId, pos === "after" ? "after" : "before");
+      void store.reorderDocsToTarget(payload, node.docId, pos === "after" ? "after" : "before");
     } else {
-      void store.moveDocumentToTarget(payload, node.notebookId, node.path, node.docId);
+      void store.moveDocsToTarget(payload, node.notebookId, node.path, node.docId);
     }
   }
 </script>

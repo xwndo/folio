@@ -1,6 +1,6 @@
 {
   "name": "folio",
-  "version": "0.4.10",
+  "version": "0.4.11",
   "private": true,
   "type": "module",
   "description": "Folio — A traditional 3-pane folder & note navigator for SiYuan Note.",

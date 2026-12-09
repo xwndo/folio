@@ -105,7 +105,7 @@
     store.draggingPayload = null;
     if (!payload) return;
 
-    void store.moveDocumentToTarget(
+    void store.moveDocsToTarget(
       payload,
       group.folder.notebookId,
       group.folder.path,

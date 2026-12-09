@@ -19,6 +19,7 @@
   let dropPosition = $state<"before" | "after" | null>(null);
 
   let isActive = $derived(store.activeDocId === doc.id);
+  let isSelected = $derived(store.isDocSelected(doc.id));
   let effective = $derived(store.effectiveAppearance);
   let isCompact = $derived(effective.mode === "compact");
   let showThumbnail = $derived(
@@ -58,8 +59,11 @@
   });
 
   function handleOpen(event: MouseEvent) {
-    const splitRight = event.ctrlKey || event.metaKey;
-    store.openDoc(doc.id, splitRight);
+    // Ctrl/Cmd toggles multi-selection, Shift selects a range, Alt splits.
+    // Only a plain click opens the document.
+    if (!store.handleDocClick(doc.id, event)) {
+      store.openDoc(doc.id, false);
+    }
   }
 
   function handleDrillDown(event: MouseEvent) {
@@ -83,18 +87,29 @@
   }
 
   function handleDragStart(event: DragEvent) {
+    const ids = store.getDragDocIds(doc.id);
     const payload: DragPayload = {
       kind: "doc",
       docId: doc.id,
       notebookId: doc.notebookId,
       path: doc.path,
       title: doc.title || store.t("untitledNote"),
+      extraDocIds: ids.length > 1 ? ids.filter((id) => id !== doc.id) : undefined,
     };
     store.draggingPayload = payload;
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("application/x-siyuan-nn-doc", JSON.stringify(payload));
       event.dataTransfer.setData("text/plain", payload.title);
+      if (ids.length > 1) {
+        // Show how many documents travel with this drag.
+        const badge = document.createElement("div");
+        badge.className = "nn-drag-badge";
+        badge.textContent = store.t("selectedCount", { count: ids.length });
+        document.body.appendChild(badge);
+        event.dataTransfer.setDragImage(badge, 16, 16);
+        window.setTimeout(() => badge.remove(), 100);
+      }
     }
   }
 
@@ -137,20 +152,21 @@
     }
     store.draggingPayload = null;
     if (!payload) return;
-    void store.reorderDocToTarget(payload, doc.id, position);
+    void store.reorderDocsToTarget(payload, doc.id, position);
   }
 </script>
 
 <div
   class="nn-note-card"
   class:is-active={isActive}
+  class:is-selected={isSelected}
   class:is-pinned={doc.isPinned}
   class:is-compact={isCompact}
   class:is-drop-before={dropPosition === "before"}
   class:is-drop-after={dropPosition === "after"}
   data-doc-id={doc.id}
   role="option"
-  aria-selected={isActive}
+  aria-selected={isSelected || isActive}
   tabindex="0"
   draggable={!store.isMobile}
   onclick={handleOpen}

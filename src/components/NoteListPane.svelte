@@ -6,6 +6,7 @@
   import {
     openAppearanceMenu,
     openFolderNodeContextMenu,
+    openMoveToFolderDialog,
     openSortMenu,
     scrollChildIntoView,
   } from "../core/actions";
@@ -95,7 +96,7 @@
     store.draggingPayload = null;
     if (!payload) return;
 
-    void store.moveDocumentToTarget(
+    void store.moveDocsToTarget(
       payload,
       scopeNode.notebookId,
       scopeNode.path,
@@ -112,6 +113,24 @@
   }
 
   function handleListKeyDown(event: KeyboardEvent) {
+    // Do not steal shortcuts from the search box or other inputs.
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
+      return;
+    }
+
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      store.selectAllVisibleDocs();
+      return;
+    }
+    if (event.key === "Escape") {
+      if (store.selectedDocCount > 0) {
+        event.preventDefault();
+        store.clearDocSelection();
+      }
+      return;
+    }
+
     const notes = store.visibleListNotes;
     if (notes.length === 0) return;
 
@@ -250,6 +269,43 @@
       {/if}
     </div>
   </header>
+
+  {#if store.selectedDocCount > 0}
+    <div class="nn-selection-bar" role="toolbar" aria-label={store.t("multiSelectTitle")}>
+      <span class="nn-selection-count" title={store.t("multiSelectHint")}>
+        {store.t("selectedCount", { count: store.selectedDocCount })}
+      </span>
+      <div class="nn-selection-actions">
+        <button
+          type="button"
+          class="nn-selection-btn is-primary"
+          title={store.t("moveSelectedToFolder")}
+          onclick={() => openMoveToFolderDialog(store)}
+        >
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path fill="currentColor" d="M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Z" />
+          </svg>
+          {store.t("moveSelectedToFolder")}
+        </button>
+        <button
+          type="button"
+          class="nn-selection-btn"
+          title={store.t("selectAll")}
+          onclick={() => store.selectAllVisibleDocs()}
+        >
+          {store.t("selectAll")}
+        </button>
+        <button
+          type="button"
+          class="nn-selection-btn"
+          title={store.t("clearSelection")}
+          onclick={() => store.clearDocSelection()}
+        >
+          {store.t("clearSelection")}
+        </button>
+      </div>
+    </div>
+  {/if}
 
   {#if store.config.showSearchBar || store.searchQuery.trim()}
     <div class="nn-search-bar">

@@ -1,6 +1,6 @@
 # Folio（书页）插件交接文档
 
-**当前版本**：`0.4.10`  
+**当前版本**：`0.4.11`  
 **插件 ID / 仓库名**：`folio`  
 **展示名称**：英文 `Folio` / 中文 `书页`  
 **技术栈**：Svelte 5 (Runes) + TypeScript + Vite 8 + Vitest 5  

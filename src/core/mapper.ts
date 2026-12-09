@@ -1053,6 +1053,138 @@ export function filterOutDeletedRows(
   });
 }
 
+export interface PendingMoveSnapshot {
+  ids: Set<string>;
+  originalRows: RawDocRow[];
+  newRows: RawDocRow[] | null;
+}
+
+/**
+ * Merge freshly fetched rows with the local moves that are still in flight.
+ *
+ * SiYuan commits a move to the file tree before the SQLite index catches up,
+ * so a background refresh can legitimately return either the old path, the new
+ * path, or nothing at all for a just-moved document. Every id owned by a
+ * pending move is removed from the fetched rows first, then put back as either
+ * the authoritative server row (once it reports the destination) or the
+ * optimistic placeholder. Dropping it in between is what made moved documents
+ * blink out until a later manual refresh.
+ */
+export function reconcilePendingMoves(
+  fetchedRows: RawDocRow[],
+  pendingMoves: ReadonlyArray<readonly [string, PendingMoveSnapshot]>
+): { rows: RawDocRow[]; reconciledKeys: string[] } {
+  if (pendingMoves.length === 0) {
+    return { rows: fetchedRows, reconciledKeys: [] };
+  }
+
+  const hiddenIds = new Set<string>();
+  for (const [, pending] of pendingMoves) {
+    for (const id of pending.ids) hiddenIds.add(id);
+  }
+
+  const byId = new Map<string, RawDocRow>();
+  for (const row of fetchedRows) {
+    if (row?.id) byId.set(row.id, row);
+  }
+
+  const next = fetchedRows.filter((row) => !hiddenIds.has(row.id));
+  const seen = new Set<string>(next.map((row) => row.id));
+  const reconciledKeys: string[] = [];
+
+  for (const [key, pending] of pendingMoves) {
+    const oldPathById = new Map(pending.originalRows.map((row) => [row.id, row.path]));
+
+    // The kernel call has not resolved yet. Keep the pre-move rows visible so
+    // a refresh during the await cannot make the whole subtree vanish.
+    if (!pending.newRows) {
+      for (const row of pending.originalRows) {
+        if (!seen.has(row.id)) {
+          next.push({ ...row });
+          seen.add(row.id);
+        }
+      }
+      continue;
+    }
+
+    let reconciled = true;
+    for (const optimistic of pending.newRows) {
+      const serverRow = byId.get(optimistic.id);
+      const oldPath = oldPathById.get(optimistic.id);
+      // The index has committed the move once it reports the destination, or
+      // at least a path that differs from the pre-move one. Being tolerant of
+      // a small path mismatch avoids keeping a stale placeholder forever.
+      const committed =
+        serverRow !== undefined &&
+        serverRow.box === optimistic.box &&
+        (serverRow.path === optimistic.path ||
+          (oldPath !== undefined && serverRow.path !== oldPath));
+      if (committed && serverRow) {
+        // The index now reports the destination: the authoritative row was
+        // filtered out above, so it MUST be put back or the document disappears.
+        if (!seen.has(serverRow.id)) {
+          next.push(serverRow);
+          seen.add(serverRow.id);
+        }
+      } else {
+        reconciled = false;
+        if (!seen.has(optimistic.id)) {
+          next.push({ ...optimistic });
+          seen.add(optimistic.id);
+        }
+      }
+    }
+    if (reconciled) reconciledKeys.push(key);
+  }
+
+  return { rows: next, reconciledKeys };
+}
+
+/**
+ * Build the optimistic rows for a just-moved document *and its whole subtree*.
+ *
+ * `listDocsByPath` only returns the direct children of the destination folder,
+ * so descendants of a moved folder are not in that list. Rebasing the old
+ * relative paths onto the new root path keeps the hierarchy intact; the old
+ * implementation flattened every descendant to `${targetPath}/${fileName}`,
+ * which made a moved folder's children disappear from the tree until a refresh.
+ */
+export function buildOptimisticMoveRows(
+  originalRows: RawDocRow[],
+  rootDocId: string,
+  rootNewPath: string,
+  notebookId: string,
+  parentHpath: string
+): RawDocRow[] {
+  const rootRow = originalRows.find((row) => row.id === rootDocId) ?? originalRows[0];
+  if (!rootRow) return [];
+
+  const oldRootDir = rootRow.path.replace(/\.sy$/i, "");
+  const newRootDir = rootNewPath.replace(/\.sy$/i, "");
+  const oldRootHpath = (rootRow.hpath ?? "").replace(/\/+$/, "");
+  const newParentHpath = (parentHpath ?? "").replace(/\/+$/, "");
+  const rootTitle =
+    oldRootHpath.split("/").filter(Boolean).pop() || rootRow.content || rootRow.id;
+  const newRootHpath = `${newParentHpath}/${rootTitle}`;
+
+  return originalRows.map((row) => {
+    const isRoot = row.id === rootDocId;
+    const relativePath = row.path.startsWith(`${oldRootDir}/`)
+      ? row.path.slice(oldRootDir.length)
+      : `/${row.path.split("/").pop() ?? `${row.id}.sy`}`;
+    const relativeHpath =
+      oldRootHpath && (row.hpath ?? "").startsWith(oldRootHpath)
+        ? (row.hpath ?? "").slice(oldRootHpath.length)
+        : "";
+    return {
+      ...row,
+      box: notebookId,
+      path: isRoot ? rootNewPath : `${newRootDir}${relativePath}`,
+      hpath: `${newRootHpath}${relativeHpath}`,
+    };
+  });
+}
+
 export function updateIalAttr(
   ial: string | undefined,
   key: string,
@@ -1132,6 +1264,158 @@ export function applyPendingAttrOverrides(
     }
 
     return changed ? { ...row, ial: nextIal, updated: nextUpdated } : row;
+  });
+}
+
+export interface PendingCreate {
+  docId: string;
+  row: RawDocRow;
+  expiresAt: number;
+}
+
+/**
+ * Keep locally-created optimistic rows visible until SiYuan's SQL index catches up.
+ *
+ * createDocWithMd resolves as soon as the .sy file is written, but the blocks table
+ * queried by fetchAllDocsViaSql is updated asynchronously. Without this guard the
+ * next silent refresh would drop the just-created folder for a moment. Entries are
+ * removed once the real row appears in the SQL result (or after they expire).
+ */
+export function mergePendingCreates(
+  rows: RawDocRow[],
+  pending: Map<string, PendingCreate>,
+  options: { now?: number; reconciledDocIds?: Set<string> } = {}
+): RawDocRow[] {
+  if (pending.size === 0) return rows;
+  const now = options.now ?? Date.now();
+  const reconciled = options.reconciledDocIds;
+  let next: RawDocRow[] | null = null;
+
+  for (const [key, item] of pending.entries()) {
+    if (item.expiresAt <= now || (reconciled?.has(item.docId) ?? false)) {
+      pending.delete(key);
+      continue;
+    }
+    if ((next ?? rows).some((row) => row.id === item.docId)) continue;
+    if (next === null) next = [...rows];
+    next.push({ ...item.row });
+  }
+
+  return next ?? rows;
+}
+
+export type DocSelectionModifier = "single" | "toggle" | "range" | "split";
+
+export interface DocSelectionState {
+  selectedIds: string[];
+  anchorId: string | null;
+}
+
+/**
+ * Resolve a list-card click into the next multi-selection state.
+ * - single: clear the set (the card is opened instead)
+ * - toggle: Ctrl/Cmd adds or removes exactly one item
+ * - range: Shift selects the inclusive visible range from the anchor
+ * orderedIds must follow the visible list order (grouping / sorting included).
+ */
+export function resolveDocSelection(
+  current: DocSelectionState,
+  docId: string,
+  orderedIds: string[],
+  modifier: DocSelectionModifier
+): DocSelectionState {
+  if (modifier === "toggle") {
+    const has = current.selectedIds.includes(docId);
+    return {
+      selectedIds: has
+        ? current.selectedIds.filter((id) => id !== docId)
+        : [...current.selectedIds, docId],
+      anchorId: docId,
+    };
+  }
+  if (modifier === "range") {
+    const anchorIdx = current.anchorId ? orderedIds.indexOf(current.anchorId) : -1;
+    const currentIdx = orderedIds.indexOf(docId);
+    if (anchorIdx < 0 || currentIdx < 0) {
+      return { selectedIds: [docId], anchorId: docId };
+    }
+    const from = Math.min(anchorIdx, currentIdx);
+    const to = Math.max(anchorIdx, currentIdx);
+    return { selectedIds: orderedIds.slice(from, to + 1), anchorId: current.anchorId };
+  }
+  // "single" and "split" both mean the multi-selection is dismissed.
+  return { selectedIds: [], anchorId: docId };
+}
+
+export function getDocClickModifier(event: {
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey?: boolean;
+}): DocSelectionModifier {
+  if (event.shiftKey) return "range";
+  if (event.ctrlKey || event.metaKey) return "toggle";
+  if (event.altKey) return "split";
+  return "single";
+}
+
+/**
+ * Ctrl/Cmd held while right-clicking bypasses Folio's own context menu and
+ * opens SiYuan's native document-tree menu. On macOS a Ctrl+click IS the
+ * system right-click gesture, so those users get the native menu with
+ * Ctrl+click and Folio's menu with a plain two-finger / right-button click.
+ */
+export function shouldOpenNativeContextMenu(event: {
+  ctrlKey: boolean;
+  metaKey: boolean;
+}): boolean {
+  return event.ctrlKey || event.metaKey;
+}
+
+/**
+ * Resolve the targets handed to SiYuan's openDocTreeMenu.
+ * A plain right-click targets only that document. When the document belongs to
+ * an active multi-selection, the whole selection is passed so native actions
+ * (move, delete, export, ...) apply to every selected document; the
+ * right-clicked document stays first as the primary target.
+ */
+export function resolveNativeMenuItems(
+  docId: string,
+  notebookId: string,
+  selectedIds: readonly string[],
+  docById: ReadonlyMap<string, { id: string; notebookId: string }>
+): Array<{ notebookId: string; id?: string }> {
+  if (selectedIds.length < 2 || !selectedIds.includes(docId)) {
+    return [{ notebookId, id: docId }];
+  }
+  const items: Array<{ notebookId: string; id?: string }> = [{ notebookId, id: docId }];
+  const seen = new Set<string>([docId]);
+  for (const id of selectedIds) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const found = docById.get(id);
+    if (found) items.push({ notebookId: found.notebookId, id });
+  }
+  return items;
+}
+
+/**
+ * Drop invalid members of a batch move: the target itself, its ancestors, and
+ * any source that is a descendant of the target (which would nest it into itself).
+ */
+export function filterBatchMoveIds(
+  sourceIds: string[],
+  targetId: string | undefined,
+  ancestorsByDocId: Map<string, string[]>
+): string[] {
+  const unique = [...new Set(sourceIds)];
+  if (!targetId) return unique;
+  const targetAncestors = ancestorsByDocId.get(targetId) ?? [];
+  const blocked = new Set([targetId, ...targetAncestors]);
+  return unique.filter((id) => {
+    if (blocked.has(id)) return false;
+    const sourceAncestors = ancestorsByDocId.get(id) ?? [];
+    return !sourceAncestors.includes(targetId);
   });
 }
 

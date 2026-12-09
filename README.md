@@ -4,7 +4,7 @@
 
 # Folio (书页) — 3-Pane Folder & Note Navigator for SiYuan Note
 
-[![Release](https://img.shields.io/badge/version-v0.4.10-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
+[![Release](https://img.shields.io/badge/version-v0.4.11-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
 [![License](https://img.shields.io/badge/license-MIT-059669?style=flat-square)](./LICENSE)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.0.0-6366f1?style=flat-square)](https://b3log.org/siyuan/)
 
@@ -73,10 +73,11 @@ While inspired by Notebook Navigator, Folio is built natively for SiYuan Note's 
 
 ## Release Notes
 
+- **v0.4.11** — Instant folder creation; Ctrl/Cmd + Shift multi-select with batch reorder / move and a folder picker; Ctrl/Cmd + right-click for SiYuan's native menu; fixes documents and folders flickering or disappearing after a move.
 - **v0.4.10** — Independent toolbar icon size / gap settings for each pane, a per-pane toolbar height that follows the icon size in Auto mode (or a fixed value), and larger, bolder navigation chevrons with aligned indent guides.
 - **v0.4.9** — All settings pages regrouped into titled cards; a third icon effect (distinct root folder style); Compact as the default view with a compact item height slider and optional text scaling; a Notebook Navigator-style navigation **Appearance** group with row-height-linked text scaling; compact/card naming and menu hierarchy cleanup.
 - **v0.4.8** — Module visibility toggles, drag-to-reorder / move, calendar week + month views with today-only highlight & week/quarter numbers, SiYuan's native icon picker, grouped icon effects with 5 folder styles & a document icon switch, instant document moves, and UI polish.
-- Full changelog: [v0.4.10 Release](https://github.com/xwndo/folio/releases/tag/v0.4.10) · [RELEASE_NOTES.md](./RELEASE_NOTES.md) · [All releases](https://github.com/xwndo/folio/releases)
+- Full changelog: [v0.4.11 Release](https://github.com/xwndo/folio/releases/tag/v0.4.11) · [RELEASE_NOTES.md](./RELEASE_NOTES.md) · [All releases](https://github.com/xwndo/folio/releases)
 
 ---
 

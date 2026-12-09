@@ -313,6 +313,8 @@ export interface DragPayload {
   notebookId: string;
   path: string;
   title: string;
+  /** Other selected docs dragged together (excludes docId itself). */
+  extraDocIds?: string[];
 }
 
 export interface NotebookDragPayload {

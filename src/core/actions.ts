@@ -1,4 +1,6 @@
-import { confirm, Menu, openDocTreeMenu, openEmoji, openInputDialog } from "siyuan";
+import { confirm, Dialog, Menu, openDocTreeMenu, openEmoji, openInputDialog } from "siyuan";
+import { mount, unmount } from "svelte";
+import MoveToFolderDialog from "../components/MoveToFolderDialog.svelte";
 
 export function scrollChildIntoView(
   container: HTMLElement | undefined,
@@ -30,7 +32,7 @@ export function scrollChildIntoView(
     container.scrollTop = clampedTop;
   }
 }
-import { FOLDER_COLOR_SWATCHES } from "./mapper";
+import { FOLDER_COLOR_SWATCHES, resolveNativeMenuItems, shouldOpenNativeContextMenu } from "./mapper";
 import type { NavigatorStore } from "./store.svelte";
 import type {
   DocItem,
@@ -132,6 +134,44 @@ function openNativeIconPicker(
   });
 }
 
+/** Open a folder picker for the current list multi-selection. */
+export function openMoveToFolderDialog(store: NavigatorStore): void {
+  if (store.selectedDocCount === 0) return;
+  let mounted: Record<string, unknown> | null = null;
+  const dialog = new Dialog({
+    title: store.t("moveToFolderTitle"),
+    content: '<div class="nn-move-dialog-host"></div>',
+    width: store.isMobile ? "92vw" : "420px",
+    height: store.isMobile ? "70vh" : "460px",
+    destroyCallback: () => {
+      if (mounted) {
+        void unmount(mounted);
+        mounted = null;
+      }
+    },
+  });
+  const host = dialog.element.querySelector(".nn-move-dialog-host") as HTMLElement | null;
+  if (host) {
+    mounted = mount(MoveToFolderDialog, {
+      target: host,
+      props: { store, onClose: () => dialog.destroy() },
+    });
+  }
+}
+
+/**
+ * Open SiYuan's own document-tree context menu. `items` accepts several docs
+ * so native batch actions (move / delete / export ...) apply to a whole
+ * multi-selection. Returns a promise that resolves to false when SiYuan
+ * refuses the target (e.g. a locked notebook); callers ignore it on purpose.
+ */
+function openNativeDocTreeMenu(
+  position: { x: number; y: number },
+  items: Array<{ notebookId: string; id?: string }>
+): void {
+  void openDocTreeMenu({ position, items });
+}
+
 export function openDocContextMenu(
   store: NavigatorStore,
   doc: DocItem,
@@ -140,7 +180,31 @@ export function openDocContextMenu(
   event.preventDefault();
   event.stopPropagation();
 
+  // Ctrl/Cmd + right-click: hand straight over to SiYuan's native menu.
+  // A plain right-click keeps Folio's own menu below.
+  if (shouldOpenNativeContextMenu(event)) {
+    openNativeDocTreeMenu(
+      { x: event.clientX, y: event.clientY },
+      resolveNativeMenuItems(doc.id, doc.notebookId, store.selectedDocIds, store.treeData.docById)
+    );
+    return;
+  }
+
   const menu = new Menu("nn-doc-context-menu");
+
+  if (store.selectedDocCount > 0 && store.isDocSelected(doc.id)) {
+    menu.addItem({
+      icon: "iconFolder",
+      label: store.t("batchMoveToFolder", { count: store.selectedDocCount }),
+      click: () => openMoveToFolderDialog(store),
+    });
+    menu.addItem({
+      icon: "iconClose",
+      label: store.t("clearSelection"),
+      click: () => store.clearDocSelection(),
+    });
+    menu.addSeparator();
+  }
 
   menu.addItem({
     icon: "iconFile",
@@ -216,11 +280,12 @@ export function openDocContextMenu(
   menu.addItem({
     icon: "iconMore",
     label: store.t("nativeDocTreeMenu"),
+    accelerator: store.t("nativeMenuShortcut"),
     click: () => {
-      void openDocTreeMenu({
-        position: { x: event.clientX, y: event.clientY },
-        items: [{ notebookId: doc.notebookId, id: doc.id }],
-      });
+      openNativeDocTreeMenu(
+        { x: event.clientX, y: event.clientY },
+        resolveNativeMenuItems(doc.id, doc.notebookId, store.selectedDocIds, store.treeData.docById)
+      );
     },
   });
 
@@ -234,6 +299,16 @@ export function openFolderNodeContextMenu(
 ): void {
   event.preventDefault();
   event.stopPropagation();
+
+  // Ctrl/Cmd + right-click: hand straight over to SiYuan's native menu.
+  // A plain right-click keeps Folio's own menu below.
+  if (shouldOpenNativeContextMenu(event)) {
+    openNativeDocTreeMenu(
+      { x: event.clientX, y: event.clientY },
+      [node.docId ? { notebookId: node.notebookId, id: node.docId } : { notebookId: node.notebookId }]
+    );
+    return;
+  }
 
   const menu = new Menu("nn-folder-context-menu");
   const parentDoc = node.docId ? store.treeData.docById.get(node.docId) : undefined;
@@ -350,15 +425,12 @@ export function openFolderNodeContextMenu(
   menu.addItem({
     icon: "iconMore",
     label: store.t("nativeDocTreeMenu"),
+    accelerator: store.t("nativeMenuShortcut"),
     click: () => {
-      void openDocTreeMenu({
-        position: { x: event.clientX, y: event.clientY },
-        items: [
-          node.docId
-            ? { notebookId: node.notebookId, id: node.docId }
-            : { notebookId: node.notebookId },
-        ],
-      });
+      openNativeDocTreeMenu(
+        { x: event.clientX, y: event.clientY },
+        [node.docId ? { notebookId: node.notebookId, id: node.docId } : { notebookId: node.notebookId }]
+      );
     },
   });
 

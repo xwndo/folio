@@ -25,21 +25,28 @@ import {
   buildDocItems,
   buildHybridTree,
   buildTagTree,
+  filterBatchMoveIds,
   filterNotebookRootDocs,
   filterOutDeletedRows,
   findIncompleteSqlNotebooks,
   flattenVisibleGroupedNotes,
   getDateActivityMap,
+  getDocClickModifier,
   getGroupedNotesForSelection,
   getNotesForSelection,
   getWorkspaceName,
   groupNotesByDate,
+  mergePendingCreates,
   mergeSqlAndTreeRows,
+  buildOptimisticMoveRows,
   parseIal,
+  reconcilePendingMoves,
+  resolveDocSelection,
   resolveFolderAppearance,
   setCustomDocOrder,
   updateIalAttr,
   type PendingAttrOverride,
+  type PendingCreate,
 } from "./mapper";
 import {
   COMPACT_ITEM_HEIGHT_RANGE,
@@ -114,6 +121,10 @@ export class NavigatorStore {
   searchQuery = $state<string>("");
   config = $state<NavigatorConfig>({ ...DEFAULT_CONFIG });
 
+  /** Ctrl/Cmd + click and Shift + click multi-selection in the list pane. */
+  selectedDocIds = $state<string[]>([]);
+  private selectionAnchorId: string | null = null;
+
   draggingPayload = $state<DragPayload | null>(null);
   draggingNotebookId = $state<string | null>(null);
   isCompactMode = $state<boolean>(false);
@@ -122,6 +133,7 @@ export class NavigatorStore {
   revealPulse = $state<{ docId: string; seq: number } | null>(null);
 
   private refreshTimer: number | null = null;
+  private refreshDeadline = 0;
   private saveConfigTimer: number | null = null;
   private previewPendingKeys = new Set<string>();
   private imagePendingKeys = new Set<string>();
@@ -129,8 +141,11 @@ export class NavigatorStore {
   private textStatsPendingKeys = new Set<string>();
   private deletedTombstones = new Map<string, number>();
   private pendingMoves = new Map<string, PendingMove>();
+  /** Recently moved ids kept immune from `removeDoc` tombstones longer than the pending move itself. */
+  private recentMoveIds = new Map<string, number>();
   private pendingAttrOverrides = new Map<string, PendingAttrOverride>();
   private pendingAttrInFlight = new Set<string>();
+  private pendingCreates = new Map<string, PendingCreate>();
   private revealSeq = 0;
   private initialized = false;
   private initPromise: Promise<void> | null = null;
@@ -299,6 +314,8 @@ export class NavigatorStore {
     }
     return this.filteredResult.notes;
   });
+
+  selectedDocCount = $derived.by(() => this.selectedDocIds.length);
 
   visibleHeaderCount = $derived.by(() => {
     if (this.isGroupedView && this.groupedResult) {
@@ -597,12 +614,17 @@ export class NavigatorStore {
   }
 
   scheduleRefresh(delayMs = 280): void {
-    if (this.refreshTimer !== null) {
-      window.clearTimeout(this.refreshTimer);
-    }
     const effectiveDelay = this.inFlightRefresh ? Math.max(delayMs, 600) : delayMs;
+    const now = Date.now();
+    const deadline = now + effectiveDelay;
+    // A burst of ws events must not postpone the reconcile forever. Keep the
+    // earliest pending deadline instead of resetting the timer on every event.
+    if (this.refreshTimer !== null && this.refreshDeadline <= deadline) return;
+    if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
+    this.refreshDeadline = deadline;
     this.refreshTimer = window.setTimeout(() => {
       this.refreshTimer = null;
+      this.refreshDeadline = 0;
       void this.refresh(true);
     }, effectiveDelay);
   }
@@ -610,8 +632,13 @@ export class NavigatorStore {
   private getActiveDeletedIds(): Set<string> {
     const now = Date.now();
     const active = new Set<string>();
+    const protectedIds = this.getProtectedMoveIds();
     for (const [id, expiresAt] of this.deletedTombstones.entries()) {
-      if (expiresAt > now) {
+      if (protectedIds.has(id)) {
+        // A stale tombstone for a moved id would strip the relocated rows
+        // (and, via ancestorIds, the whole subtree) before reconciliation.
+        this.deletedTombstones.delete(id);
+      } else if (expiresAt > now) {
         active.add(id);
       } else {
         this.deletedTombstones.delete(id);
@@ -636,25 +663,23 @@ export class NavigatorStore {
   private applyPendingMoves(rows: RawDocRow[]): RawDocRow[] {
     const active = this.getActivePendingMoves();
     if (active.length === 0) return rows;
+    const result = reconcilePendingMoves(rows, active);
+    for (const key of result.reconciledKeys) this.pendingMoves.delete(key);
+    return result.rows;
+  }
 
-    const hiddenIds = new Set<string>();
-    for (const [, pending] of active) {
-      for (const id of pending.ids) hiddenIds.add(id);
+  /** Ids owned by an in-flight or recently finished local move (must not be tombstoned). */
+  private getProtectedMoveIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const [, pending] of this.getActivePendingMoves()) {
+      for (const id of pending.ids) ids.add(id);
     }
-    const next = rows.filter((row) => !hiddenIds.has(row.id));
-
-    for (const [key, pending] of active) {
-      if (!pending.newRows) continue;
-      let reconciled = pending.newRows.length === 0;
-      for (const optimistic of pending.newRows) {
-        const sqlRow = rows.find((row) => row.id === optimistic.id);
-        if (sqlRow && sqlRow.box === optimistic.box && sqlRow.path === optimistic.path) continue;
-        reconciled = false;
-        if (!next.some((row) => row.id === optimistic.id)) next.push({ ...optimistic });
-      }
-      if (reconciled) this.pendingMoves.delete(key);
+    const now = Date.now();
+    for (const [id, expiresAt] of this.recentMoveIds) {
+      if (expiresAt > now) ids.add(id);
+      else this.recentMoveIds.delete(id);
     }
-    return next;
+    return ids;
   }
 
   /** Hide the dragged doc and its descendants immediately, before the kernel call resolves. */
@@ -670,12 +695,16 @@ export class NavigatorStore {
         originalRows.push(row);
       }
     }
+    const now = Date.now();
     this.pendingMoves.set(docId, {
       ids,
       originalRows,
       newRows: null,
-      expiresAt: Date.now() + 8000,
+      expiresAt: now + 15000,
     });
+    // Keep the subtree immune from `removeDoc` tombstones a bit longer than the
+    // pending move itself, so a late ws event cannot delete the relocated rows.
+    for (const id of ids) this.recentMoveIds.set(id, now + 20000);
     this.rawRows = this.rawRows.filter((row) => !ids.has(row.id));
     this.validateSelection(this.notebooks, this.rawRows);
   }
@@ -691,15 +720,21 @@ export class NavigatorStore {
     const pending = this.pendingMoves.get(docId);
     if (!pending) return;
     const pathById = new Map(files.map((file) => [file.id, file.path]));
-    const parent = parentHpath.replace(/\/+$/, "");
-    const newRows = pending.originalRows.map((row) => {
-      const fileName = row.path.split("/").pop() ?? `${row.id}.sy`;
-      const newPath = pathById.get(row.id) ?? `${targetPath.replace(/\/$/, "")}/${fileName}`;
-      const title = row.hpath.split("/").filter(Boolean).pop() || row.content || row.id;
-      return { ...row, box: notebookId, path: newPath, hpath: `${parent}/${title}` };
-    });
+    const rootRow = pending.originalRows.find((row) => row.id === docId);
+    const rootFileName = rootRow?.path.split("/").pop() ?? `${docId}.sy`;
+    const rootNewPath =
+      pathById.get(docId) ?? `${targetPath.replace(/\/$/, "")}/${rootFileName}`;
+    const newRows = buildOptimisticMoveRows(
+      pending.originalRows,
+      docId,
+      rootNewPath,
+      notebookId,
+      parentHpath
+    );
     pending.newRows = newRows;
-    this.rawRows = [...this.rawRows, ...newRows];
+    // A refresh between begin/finish may have restored the pre-move rows;
+    // drop them first so the optimistic rows never appear twice.
+    this.rawRows = [...this.rawRows.filter((row) => !pending.ids.has(row.id)), ...newRows];
     this.validateSelection(this.notebooks, this.rawRows);
   }
 
@@ -707,13 +742,26 @@ export class NavigatorStore {
     const pending = this.pendingMoves.get(docId);
     this.pendingMoves.delete(docId);
     if (!pending) return;
-    this.rawRows = [...this.rawRows, ...pending.originalRows];
+    this.rawRows = [
+      ...this.rawRows.filter((row) => !pending.ids.has(row.id)),
+      ...pending.originalRows,
+    ];
     this.validateSelection(this.notebooks, this.rawRows);
   }
 
   handleExternalRemoveDocs(ids: string[]): void {
-    const cleanIds = ids.filter(Boolean);
+    const protectedIds = this.getProtectedMoveIds();
+    // SiYuan broadcasts a `removeDoc` for the *old* path while a local move is
+    // still in flight. Those ids belong to a pending move (already hidden by
+    // beginLocalMove), so tombstoning them would delete the freshly relocated
+    // rows again for 8s and make the document blink out until a manual refresh.
+    const cleanIds = ids.filter((id) => Boolean(id) && !protectedIds.has(id));
     if (cleanIds.length === 0) return;
+
+    // Drop any tombstone previously created for an id that is now protected.
+    for (const id of protectedIds) {
+      this.deletedTombstones.delete(id);
+    }
 
     const expiresAt = Date.now() + 8000;
     for (const id of cleanIds) {
@@ -863,8 +911,13 @@ export class NavigatorStore {
         filterOutDeletedRows(rawFetched, this.getActiveDeletedIds())
       );
       const reconciledDocIds = new Set(sqlRows.map((r) => r.id));
-      const nextRows = applyPendingAttrOverrides(rows, this.pendingAttrOverrides, {
+      const overriddenRows = applyPendingAttrOverrides(rows, this.pendingAttrOverrides, {
         canReconcileSql: !sqlError,
+        reconciledDocIds,
+      });
+      // A createDocWithMd call resolves before the SQL index commits; keep the
+      // optimistic row until the real one shows up so the new folder never blinks out.
+      const nextRows = mergePendingCreates(overriddenRows, this.pendingCreates, {
         reconciledDocIds,
       });
 
@@ -878,8 +931,15 @@ export class NavigatorStore {
 
       this.rawRows = nextRows;
 
-      // Validate current selection if notebook/folder disappeared
-      this.validateSelection(nbs, rows);
+      // Validate against the merged rows so an optimistic (not yet indexed) folder
+      // does not get deselected by the background reconcile.
+      this.validateSelection(nbs, nextRows);
+
+      // SiYuan indexes creates/moves asynchronously; retry until SQL reports
+      // them so the optimistic entries can be dropped without blinking out.
+      if (this.pendingCreates.size > 0 || this.pendingMoves.size > 0) {
+        this.scheduleRefresh(1200);
+      }
 
       // Load previews, feature images, and task counts for currently visible notes
       void this.ensureVisibleMeta();
@@ -1052,16 +1112,66 @@ export class NavigatorStore {
 
   selectTarget(target: SelectionTarget): void {
     this.selection = target;
+    // Changing scope dismisses a list multi-selection.
+    this.clearDocSelection();
     if (this.isSinglePaneActive) {
       this.mobileView = "list";
     }
     void this.ensureVisibleMeta();
   }
 
+  isDocSelected(docId: string): boolean {
+    return this.selectedDocIds.includes(docId);
+  }
+
+  clearDocSelection(): void {
+    this.selectedDocIds = [];
+    this.selectionAnchorId = null;
+  }
+
+  selectAllVisibleDocs(): void {
+    const ids = this.visibleListNotes.map((doc) => doc.id);
+    this.selectedDocIds = ids;
+    this.selectionAnchorId = ids[0] ?? null;
+  }
+
+  /**
+   * Handle a list-card click. Returns true when the click was consumed by
+   * multi-selection (the caller must NOT open the document).
+   * Ctrl/Cmd toggles one item, Shift selects an inclusive visible range,
+   * Alt opens in a split (the old Ctrl behaviour), a plain click opens the doc.
+   */
+  handleDocClick(docId: string, event: MouseEvent): boolean {
+    const modifier = getDocClickModifier(event);
+    const next = resolveDocSelection(
+      { selectedIds: this.selectedDocIds, anchorId: this.selectionAnchorId },
+      docId,
+      this.visibleListNotes.map((doc) => doc.id),
+      modifier
+    );
+    this.selectedDocIds = next.selectedIds;
+    this.selectionAnchorId = next.anchorId;
+    if (modifier === "split") {
+      this.openDoc(docId, true);
+      return true;
+    }
+    return modifier !== "single";
+  }
+
+  /** All doc ids that should travel together when dragging this card. */
+  getDragDocIds(docId: string): string[] {
+    if (this.selectedDocIds.length > 1 && this.selectedDocIds.includes(docId)) {
+      return [...this.selectedDocIds];
+    }
+    return [docId];
+  }
+
   openDoc(docId: string, splitRight = false): void {
     this.activeDocId = docId;
     if (this.isMobile) {
-      const notebookId = this.treeData.docById.get(docId)?.notebookId;
+      const notebookId =
+        this.treeData.docById.get(docId)?.notebookId ??
+        this.rawRows.find((r) => r.id === docId)?.box;
       openMobileFileById(this.plugin.app, docId, undefined, undefined, notebookId);
       return;
     }
@@ -1561,10 +1671,38 @@ export class NavigatorStore {
         target.parentDoc?.id
       );
 
-      if (markAsFolder) {
-        await setBlockAttrs(newDocId, { "custom-nn-folder": "1" });
-      }
+      // Show the new node immediately. A full refresh (SQL + possible file-tree
+      // fallback) can take seconds, so it must never be awaited before the tree
+      // updates. Build an optimistic row from values we already know.
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const ts =
+        `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+        `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      const docPath = target.parentDoc
+        ? `${target.parentDoc.path.replace(/\.sy$/i, "")}/${newDocId}.sy`
+        : `/${newDocId}.sy`;
+      const optimisticRow: RawDocRow = {
+        id: newDocId,
+        box: target.notebookId,
+        path: docPath,
+        hpath: targetHpath,
+        content: baseTitle,
+        created: ts,
+        updated: ts,
+        ial: markAsFolder ? `{: id="${newDocId}" custom-nn-folder="1"}` : `{: id="${newDocId}"}`,
+      };
 
+      if (!this.rawRows.some((r) => r.id === newDocId)) {
+        this.rawRows = [optimisticRow, ...this.rawRows];
+      }
+      this.pendingCreates.set(newDocId, {
+        docId: newDocId,
+        row: optimisticRow,
+        expiresAt: Date.now() + 20000,
+      });
+
+      // Expand the parent so the freshly inserted node is visible right away.
       if (target.parentDoc) {
         this.expandNode(`nb:${target.notebookId}`);
         this.expandNode(target.parentDoc.id);
@@ -1572,45 +1710,39 @@ export class NavigatorStore {
         this.expandNode(`nb:${target.notebookId}`);
       }
 
-      await this.refresh(true);
-
-      // SiYuan updates SQLite blocks index asynchronously; insert optimistic row if not yet indexed
-      if (!this.rawRows.some((r) => r.id === newDocId)) {
-        const now = new Date();
-        const pad = (n: number) => String(n).padStart(2, "0");
-        const ts =
-          `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
-          `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-        const docPath = target.parentDoc
-          ? `${target.parentDoc.path.replace(/\.sy$/i, "")}/${newDocId}.sy`
-          : `/${newDocId}.sy`;
-        const optimisticRow: RawDocRow = {
-          id: newDocId,
-          box: target.notebookId,
-          path: docPath,
-          hpath: targetHpath,
-          content: baseTitle,
-          created: ts,
-          updated: ts,
-          ial: markAsFolder ? `{: id="${newDocId}" custom-nn-folder="1"}` : `{: id="${newDocId}"}`,
-        };
-        this.rawRows = [optimisticRow, ...this.rawRows];
-        this.scheduleRefresh(800);
-      }
-
+      // Select / open immediately instead of waiting for kernel round-trips.
       if (markAsFolder) {
         const created = this.treeData.docById.get(newDocId);
-        if (created) {
-          this.selectTarget({
-            kind: "folder",
-            notebookId: created.notebookId,
-            docId: created.id,
-            path: created.path,
-          });
-        }
+        this.selectTarget({
+          kind: "folder",
+          notebookId: created?.notebookId ?? target.notebookId,
+          docId: newDocId,
+          path: created?.path ?? docPath,
+        });
       } else {
         this.openDoc(newDocId);
       }
+
+      // Persist the folder flag in the background. The optimistic row already
+      // carries it, and a pending override keeps it applied until the SQL index
+      // reflects the attribute (otherwise a fast refresh could turn the folder
+      // back into a plain document for a moment).
+      if (markAsFolder) {
+        this.pendingAttrOverrides.set(`${newDocId}:custom-nn-folder`, {
+          docId: newDocId,
+          key: "custom-nn-folder",
+          value: "1",
+          expiresAt: Date.now() + 20000,
+        });
+        void setBlockAttrs(newDocId, { "custom-nn-folder": "1" }).catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          showMessage(msg, 4000, "error");
+        });
+      }
+
+      // Reconcile with the kernel later, without blocking the UI.
+      this.scheduleRefresh(800);
+
       return newDocId;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -1886,5 +2018,148 @@ export class NavigatorStore {
       const msg = err instanceof Error ? err.message : String(err);
       showMessage(this.t("moveFailed", { msg }), 5000, "error");
     }
+  }
+
+  private collectDragDocIds(payload: DragPayload): string[] {
+    return [payload.docId, ...(payload.extraDocIds ?? [])].filter(Boolean);
+  }
+
+  private getAncestorsMap(): Map<string, string[]> {
+    const map = new Map<string, string[]>();
+    for (const doc of this.docs) map.set(doc.id, doc.ancestorIds);
+    return map;
+  }
+
+  /** Resolve every doc carried by a batch drag, dropping invalid destinations. */
+  private resolveBatchSources(payload: DragPayload, targetDocId?: string): DocItem[] {
+    const ids = filterBatchMoveIds(
+      this.collectDragDocIds(payload),
+      targetDocId,
+      this.getAncestorsMap()
+    );
+    const sources: DocItem[] = [];
+    for (const id of ids) {
+      const doc = this.treeData.docById.get(id);
+      if (doc) sources.push(doc);
+    }
+    // Moving a folder already moves its descendants; keep only top-level sources
+    // so a Shift range that spans a parent and its child is handled once.
+    const sourceIds = new Set(sources.map((doc) => doc.id));
+    return sources.filter((doc) => !doc.ancestorIds.some((ancId) => sourceIds.has(ancId)));
+  }
+
+  /** Batch reorder (drag onto a card). A single source delegates to the original. */
+  async reorderDocsToTarget(
+    payload: DragPayload,
+    targetDocId: string,
+    position: "before" | "after"
+  ): Promise<void> {
+    if (this.collectDragDocIds(payload).length <= 1) {
+      return this.reorderDocToTarget(payload, targetDocId, position);
+    }
+    const targetDoc = this.treeData.docById.get(targetDocId);
+    if (!targetDoc) return;
+    const sources = this.resolveBatchSources(payload, targetDocId);
+    if (sources.length === 0) return;
+
+    const targetParent = targetDoc.parentDocId
+      ? this.treeData.docById.get(targetDoc.parentDocId)
+      : undefined;
+    const targetFolderPath = targetParent ? targetParent.path : "/";
+    const relocate = sources.filter(
+      (doc) =>
+        doc.notebookId !== targetDoc.notebookId || doc.parentDocId !== targetDoc.parentDocId
+    );
+
+    for (const doc of relocate) this.beginLocalMove(doc.id);
+    try {
+      if (relocate.length > 0) {
+        await moveDocs(relocate.map((doc) => doc.path), targetDoc.notebookId, targetFolderPath);
+      }
+      await reorderDocs(sources.map((doc) => doc.id), targetDocId, position);
+      if (relocate.length > 0) {
+        const files = await this.captureDocOrder(targetDoc.notebookId, targetFolderPath);
+        const parentHpath = targetParent?.hpath ?? "";
+        for (const doc of relocate) {
+          this.finishLocalMove(
+            doc.id,
+            targetDoc.notebookId,
+            targetFolderPath,
+            parentHpath,
+            files
+          );
+        }
+      }
+      if (this.config.sortBy !== "custom") this.setSortBy("custom");
+      showMessage(this.t("batchMoveSuccess", { count: sources.length }), 2500, "info");
+      this.clearDocSelection();
+      this.scheduleRefresh(800);
+    } catch (err) {
+      for (const doc of relocate) this.rollbackLocalMove(doc.id);
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(this.t("moveFailed", { msg }), 5000, "error");
+    }
+  }
+
+  /** Batch move into a folder. A single source delegates to the original. */
+  async moveDocsToTarget(
+    payload: DragPayload,
+    targetNotebookId: string,
+    targetPath: string,
+    targetDocId?: string
+  ): Promise<void> {
+    if (this.collectDragDocIds(payload).length <= 1) {
+      return this.moveDocumentToTarget(payload, targetNotebookId, targetPath, targetDocId);
+    }
+    const sources = this.resolveBatchSources(payload, targetDocId);
+    const movable = sources.filter((doc) => {
+      const alreadyDirectChild =
+        doc.notebookId === targetNotebookId &&
+        ((targetDocId && doc.parentDocId === targetDocId) ||
+          (!targetDocId && doc.parentDocId === null));
+      return !alreadyDirectChild;
+    });
+    if (movable.length === 0) return;
+
+    for (const doc of movable) this.beginLocalMove(doc.id);
+    try {
+      await moveDocs(movable.map((doc) => doc.path), targetNotebookId, targetPath);
+      this.expandNode(`nb:${targetNotebookId}`);
+      if (targetDocId) this.expandNode(targetDocId);
+      const parentHpath = targetDocId
+        ? this.docs.find((doc) => doc.id === targetDocId)?.hpath ?? ""
+        : "";
+      const files = await this.captureDocOrder(targetNotebookId, targetPath);
+      for (const doc of movable) {
+        this.finishLocalMove(doc.id, targetNotebookId, targetPath, parentHpath, files);
+      }
+      showMessage(this.t("batchMoveSuccess", { count: movable.length }), 2500, "info");
+      this.clearDocSelection();
+      this.scheduleRefresh(800);
+    } catch (err) {
+      for (const doc of movable) this.rollbackLocalMove(doc.id);
+      const msg = err instanceof Error ? err.message : String(err);
+      showMessage(this.t("moveFailed", { msg }), 5000, "error");
+    }
+  }
+
+  /** Move the current multi-selection into a folder chosen in the picker dialog. */
+  async moveSelectedDocsTo(
+    notebookId: string,
+    targetPath: string,
+    targetDocId?: string
+  ): Promise<void> {
+    const ids = [...this.selectedDocIds];
+    const primary = ids.length ? this.treeData.docById.get(ids[0]) : undefined;
+    if (!primary) return;
+    const payload: DragPayload = {
+      kind: "doc",
+      docId: primary.id,
+      notebookId: primary.notebookId,
+      path: primary.path,
+      title: primary.title || this.t("untitledNote"),
+      extraDocIds: ids.slice(1),
+    };
+    await this.moveDocsToTarget(payload, notebookId, targetPath, targetDocId);
   }
 }
