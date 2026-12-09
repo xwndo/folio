@@ -32,6 +32,7 @@ export default defineConfig({
               { src: "preview.png", dest: "./" },
               { src: "README.md", dest: "./" },
               { src: "README_zh_CN.md", dest: "./" },
+              { src: "README_en.md", dest: "./" },
             ],
           }),
           ensureSiyuanAssetsPlugin(),

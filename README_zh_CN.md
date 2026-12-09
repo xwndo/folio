@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/license-MIT-059669?style=flat-square)](./LICENSE)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.0.0-6366f1?style=flat-square)](https://b3log.org/siyuan/)
 
-**[简体中文](./README_zh_CN.md)** | **[English](./README.md)**
+**[简体中文](./README_zh_CN.md)** | **[English](./README_en.md)**
 
 > 将「左栏目录树 + 中栏多级文档列表 + 右栏思源原生多页签编辑器」融为一体的传统三分栏知识库浏览体验，并完整适配手机端丝滑跟手滑动手势。
 
