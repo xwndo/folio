@@ -38,6 +38,7 @@ export default class FolioPlugin extends Plugin {
   private handleWsMain = (event: CustomEvent<{ cmd: string; data?: { ids?: string[] } }>) => {
     const cmd = event.detail?.cmd;
     if (!cmd) return;
+    if (cmd === "syncMergeResult" || cmd === "syncFinish") void this.store.syncSettings();
 
     if (cmd === "removeDoc") {
       const ids = Array.isArray(event.detail?.data?.ids) ? event.detail.data.ids : [];
@@ -179,10 +180,16 @@ export default class FolioPlugin extends Plugin {
     });
 
     this.eventBus.on("ws-main", this.handleWsMain);
+    this.eventBus.on("sync-end", this.store.syncSettings);
     this.eventBus.on("switch-protyle", this.handleProtyleChange);
     this.eventBus.on("loaded-protyle-static", this.handleProtyleChange);
     this.eventBus.on("opened-notebook", this.handleNotebookChange);
     this.eventBus.on("closed-notebook", this.handleNotebookChange);
+  }
+
+  async onDataChanged(): Promise<void> {
+    await this.store.syncSettings();
+    this.store.scheduleRefresh(200);
   }
 
   onLayoutReady(): void {
@@ -229,12 +236,13 @@ export default class FolioPlugin extends Plugin {
     this.settingsDialog = dialog;
   }
 
-  onunload(): void {
+  async onunload(): Promise<void> {
     if (this.hotReloadTimer !== null) {
       window.clearTimeout(this.hotReloadTimer);
       this.hotReloadTimer = null;
     }
     this.eventBus.off("ws-main", this.handleWsMain);
+    this.eventBus.off("sync-end", this.store.syncSettings);
     this.eventBus.off("switch-protyle", this.handleProtyleChange);
     this.eventBus.off("loaded-protyle-static", this.handleProtyleChange);
     this.eventBus.off("opened-notebook", this.handleNotebookChange);
@@ -253,6 +261,6 @@ export default class FolioPlugin extends Plugin {
       void unmount(instance);
     }
     this.mountedInstances.clear();
-    this.store.destroy();
+    await this.store.destroy();
   }
 }

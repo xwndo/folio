@@ -4,6 +4,7 @@ import {
   buildDocItems,
   buildFileTreeDocRow,
   buildHybridTree,
+  setCustomDocOrder,
   buildOptimisticMoveRows,
   buildTagTree,
   clampSwipeDelta,
@@ -199,6 +200,21 @@ describe("buildHybridTree & getNotesForSelection", () => {
   ]);
 
   const docs = buildDocItems(rows, { previewMap: previews });
+
+  it("restores the same manual folder order in the tree and grouped list", () => {
+    try {
+      for (const ids of [["doc-folder-a", "doc-empty-folder"], ["doc-empty-folder", "doc-folder-a"]]) {
+        setCustomDocOrder({ [ids[0]]: 0, [ids[1]]: 1 });
+        const tree = buildHybridTree(notebooks, docs, "custom");
+        expect(tree.notebookNodes[0].children.map(n => n.docId)).toEqual(ids);
+        const list = getGroupedNotesForSelection(docs, { kind: "notebook", notebookId: "nb-work" },
+          { searchQuery: "", sortBy: "updated-desc", navSortBy: "custom" });
+        expect(list.groups.map(g => g.folder.id)).toEqual(ids);
+      }
+    } finally {
+      setCustomDocOrder({});
+    }
+  });
 
   it("builds hybrid tree with parent docs and explicit folder markers", () => {
     const { notebookNodes } = buildHybridTree(notebooks, docs);

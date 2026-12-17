@@ -237,6 +237,7 @@ export interface NavigatorConfig {
   listShowIndentGuides: boolean;
   sortBy: SortOrder;
   /** docId -> order index, captured from file-tree order after drag sort */
+  notebookOrder: string[];
   docOrder: Record<string, number>;
   navSortBy: NavSortOrder;
   showShortcutsSection: boolean;
@@ -341,6 +342,7 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   listIndent: 16,
   listShowIndentGuides: true,
   sortBy: "updated-desc",
+  notebookOrder: [],
   docOrder: {},
   navSortBy: "custom",
   showShortcutsSection: true,

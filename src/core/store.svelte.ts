@@ -1,4 +1,6 @@
-import { getActiveEditor, getFrontend, openMobileFileById, openTab, showMessage, type Plugin } from "siyuan";
+import { SettingsQueue, readSettings } from "./settings";
+import { escapeHtml } from "./escape";
+import { getActiveEditor, getFrontend, openMobileFileById, openTab, showMessage as notify, type Plugin } from "siyuan";
 import {
   createDocWithMd,
   createNotebook,
@@ -84,6 +86,8 @@ import {
   type TextStats,
 } from "./types";
 import { UNIFORM_FOLDER_ICON_STYLES } from "./toolbarIcons";
+
+const showMessage: typeof notify = (text, ...args) => notify(escapeHtml(text), ...args);
 
 const CONFIG_STORAGE = "config.json";
 
@@ -173,9 +177,15 @@ export class NavigatorStore {
       : built;
   });
 
+  orderedNotebooks = $derived.by(() => {
+    const order = new Map(this.config.notebookOrder.map((id, index) => [id, index]));
+    if (!order.size) return this.notebooks;
+    return this.notebooks.map(nb => ({ ...nb, sort: order.get(nb.id) ?? order.size + nb.sort }));
+  });
+
   treeData = $derived.by(() =>
     buildHybridTree(
-      this.notebooks,
+      this.orderedNotebooks,
       this.docs,
       this.config.navSortBy,
       this.hiddenNodeSet,
@@ -287,7 +297,7 @@ export class NavigatorStore {
     return getGroupedNotesForSelection(this.docs, this.selection, {
       searchQuery: this.searchQuery,
       sortBy: this.config.sortBy,
-      notebooks: this.notebooks,
+      notebooks: this.orderedNotebooks,
       navSortBy: this.config.navSortBy,
       hiddenNodeIds: this.hiddenNodeSet,
       showHiddenItems: this.config.showHiddenItems,
@@ -386,8 +396,39 @@ export class NavigatorStore {
     }
   });
 
+  private settings: SettingsQueue;
+  private disposed = false;
+  private retryTimer?: number;
+
+  syncSettings = async () => {
+    if (this.disposed) return;
+    window.clearTimeout(this.retryTimer);
+    try {
+      await this.settings.sync();
+    } catch (error) {
+      console.warn("[Folio] Settings sync failed", error);
+      if (!this.disposed) {
+        window.clearTimeout(this.retryTimer);
+        this.retryTimer = window.setTimeout(this.syncSettings, 15000);
+      }
+    }
+  };
+
+  private handleVisibility = () => {
+    if (!document.hidden || this.settings.dirty) void this.syncSettings();
+  };
+
   constructor(plugin: Plugin, dockType = "") {
     this.plugin = plugin;
+    this.settings = new SettingsQueue(
+      "folio:pending:" + window.siyuan?.config?.system?.workspaceDir,
+      readSettings,
+      config => plugin.saveData(CONFIG_STORAGE, config),
+      saved => {
+        this.applySavedConfig(saved);
+        return this.config;
+      },
+    );
     this.dockType = dockType;
     const frontend = typeof getFrontend === "function" ? getFrontend() : "desktop";
     this.isMobile = frontend === "mobile" || frontend === "browser-mobile";
@@ -398,7 +439,7 @@ export class NavigatorStore {
     let text = this.plugin.i18n?.[key] ?? key;
     if (params) {
       for (const [k, v] of Object.entries(params)) {
-        text = text.replaceAll(`{${k}}`, String(v));
+        text = text.replaceAll(`{${k}}`, () => String(v));
       }
     }
     return text;
@@ -555,8 +596,10 @@ export class NavigatorStore {
     if (raw.noteGrouping === undefined && raw.groupBySubfolder === false) {
       merged.noteGrouping = "none";
     }
+    if (JSON.stringify(this.config) === JSON.stringify(merged)) return;
     this.config = merged;
     setCustomDocOrder(this.config.docOrder);
+    if (!this.disposed && this.rawRows.length) void this.ensureVisibleMeta();
   }
 
   async init(): Promise<void> {
@@ -572,18 +615,10 @@ export class NavigatorStore {
     }
 
     this.initPromise = (async () => {
-      const configTask = Promise.race([
-        this.plugin.loadData(CONFIG_STORAGE),
-        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 3000)),
-      ])
-        .then((saved) => {
-          this.applySavedConfig(saved);
-        })
-        .catch(() => {
-          // Fallback to default config if file does not exist yet
-        });
-
-      await Promise.all([configTask, this.refresh(false)]);
+      document.addEventListener("visibilitychange", this.handleVisibility);
+      window.addEventListener("focus", this.syncSettings);
+      window.addEventListener("pagehide", this.handleVisibility);
+      await Promise.all([this.syncSettings(), this.refresh(false)]);
     })().finally(() => {
       this.initPromise = null;
     });
@@ -601,7 +636,11 @@ export class NavigatorStore {
     }
   }
 
-  destroy(): void {
+  async destroy(): Promise<void> {
+    document.removeEventListener("visibilitychange", this.handleVisibility);
+    window.removeEventListener("focus", this.syncSettings);
+    window.removeEventListener("pagehide", this.handleVisibility);
+    window.clearTimeout(this.retryTimer);
     if (this.refreshTimer !== null) {
       window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
@@ -609,7 +648,10 @@ export class NavigatorStore {
     if (this.saveConfigTimer !== null) {
       window.clearTimeout(this.saveConfigTimer);
       this.saveConfigTimer = null;
-      void this.plugin.saveData(CONFIG_STORAGE, this.config);
+    }
+    this.disposed = true;
+    if (this.settings.dirty) {
+      await this.settings.sync().catch(error => console.warn("[Folio] Pending settings retained", error));
     }
   }
 
@@ -1614,6 +1656,7 @@ export class NavigatorStore {
   }
 
   updateConfig(patch: Partial<NavigatorConfig>): void {
+    this.settings.stage(patch);
     this.config = { ...this.config, ...patch };
     if (patch.docOrder !== undefined) setCustomDocOrder(this.config.docOrder);
     if (this.saveConfigTimer !== null) {
@@ -1621,8 +1664,8 @@ export class NavigatorStore {
     }
     this.saveConfigTimer = window.setTimeout(() => {
       this.saveConfigTimer = null;
-      void this.plugin.saveData(CONFIG_STORAGE, this.config);
-    }, 350);
+      void this.syncSettings();
+    }, 150);
   }
 
   resolveCreateTarget(): { notebookId: string; parentDoc?: DocItem } | null {
@@ -1892,6 +1935,19 @@ export class NavigatorStore {
     }
   }
 
+  private saveFolderDrop(target: DocItem, sources: string[], position: "before" | "after") {
+    // Keep the drop even when the kernel cannot immediately list the reordered directory.
+    const parent = this.treeData.folderNodeById.get(target.parentDocId ?? "nb:" + target.notebookId);
+    if (!parent) return;
+    const ids = parent.children.flatMap(n => n.docId && !sources.includes(n.docId) ? [n.docId] : []);
+    const index = ids.indexOf(target.id);
+    if (index < 0) return;
+    ids.splice(index + Number(position === "after"), 0, ...sources);
+    const docOrder = { ...this.config.docOrder };
+    ids.forEach((id, rank) => { docOrder[id] = rank; });
+    this.updateConfig({ docOrder, navSortBy: "custom" });
+  }
+
   private async captureDocOrder(
     notebookId: string,
     parentPath: string
@@ -1913,16 +1969,16 @@ export class NavigatorStore {
   async reorderDocToTarget(
     payload: DragPayload,
     targetDocId: string,
-    position: "before" | "after"
+    position: "before" | "after",
+    fromTree = false
   ): Promise<void> {
     if (payload.docId === targetDocId) return;
     const draggedDoc = this.treeData.docById.get(payload.docId);
     const targetDoc = this.treeData.docById.get(targetDocId);
-    if (!targetDoc) return;
-    if (draggedDoc && targetDoc.ancestorIds.includes(draggedDoc.id)) return;
+    if (!targetDoc || !draggedDoc) return;
+    if (targetDoc.ancestorIds.includes(draggedDoc.id)) return;
 
     const sameParent =
-      draggedDoc &&
       draggedDoc.notebookId === targetDoc.notebookId &&
       draggedDoc.parentDocId === targetDoc.parentDocId;
     const targetParent = targetDoc.parentDocId
@@ -1936,9 +1992,10 @@ export class NavigatorStore {
       if (sameParent) {
         await reorderDocs([payload.docId], targetDocId, position);
       } else {
-        await moveDocs([payload.path], targetDoc.notebookId, targetFolderPath);
+        await moveDocs([draggedDoc.path], targetDoc.notebookId, targetFolderPath);
         await reorderDocs([payload.docId], targetDocId, position);
       }
+      if (fromTree) this.saveFolderDrop(targetDoc, [payload.docId], position);
       const files = await this.captureDocOrder(targetDoc.notebookId, targetFolderPath);
       if (needsRelocate) {
         this.finishLocalMove(
@@ -1949,8 +2006,8 @@ export class NavigatorStore {
           files
         );
       }
-      if (this.config.sortBy !== "custom") this.setSortBy("custom");
-      showMessage(this.t("moveSuccess", { title: payload.title }), 2500, "info");
+      this.updateConfig(fromTree ? { navSortBy: "custom" } : { sortBy: "custom" });
+      showMessage(this.t("moveSuccess", { title: draggedDoc.title }), 2500, "info");
       this.scheduleRefresh(800);
     } catch (err) {
       if (needsRelocate) this.rollbackLocalMove(payload.docId);
@@ -1966,7 +2023,12 @@ export class NavigatorStore {
   ): Promise<void> {
     if (sourceNotebookId === targetNotebookId) return;
     try {
+      const ids = [...this.orderedNotebooks].sort((a,b) => a.sort - b.sort).map(nb => nb.id);
+      if (!ids.includes(sourceNotebookId) || !ids.includes(targetNotebookId)) return;
+      ids.splice(ids.indexOf(sourceNotebookId), 1);
+      ids.splice(ids.indexOf(targetNotebookId) + Number(position === "after"), 0, sourceNotebookId);
       await reorderNotebooks([sourceNotebookId], targetNotebookId, position);
+      this.updateConfig({ notebookOrder: ids, navSortBy: "custom" });
       await this.refresh(true);
       this.scheduleRefresh(800);
     } catch (err) {
@@ -1991,17 +2053,13 @@ export class NavigatorStore {
     }
 
     const draggedDoc = this.treeData.docById.get(payload.docId);
-    if (draggedDoc) {
-      const alreadyDirectChild =
-        draggedDoc.notebookId === targetNotebookId &&
-        ((targetDocId && draggedDoc.parentDocId === targetDocId) ||
-          (!targetDocId && draggedDoc.parentDocId === null));
-      if (alreadyDirectChild) return;
-    }
+    if (!draggedDoc) return;
+    if (draggedDoc.notebookId === targetNotebookId &&
+        draggedDoc.parentDocId === (targetDocId ?? null)) return;
 
     this.beginLocalMove(payload.docId);
     try {
-      await moveDocs([payload.path], targetNotebookId, targetPath);
+      await moveDocs([draggedDoc.path], targetNotebookId, targetPath);
       this.expandNode(`nb:${targetNotebookId}`);
       if (targetDocId) {
         this.expandNode(targetDocId);
@@ -2011,7 +2069,7 @@ export class NavigatorStore {
         : "";
       const files = await this.captureDocOrder(targetNotebookId, targetPath);
       this.finishLocalMove(payload.docId, targetNotebookId, targetPath, parentHpath, files);
-      showMessage(this.t("moveSuccess", { title: payload.title }), 2500, "info");
+      showMessage(this.t("moveSuccess", { title: draggedDoc.title }), 2500, "info");
       this.scheduleRefresh(800);
     } catch (err) {
       this.rollbackLocalMove(payload.docId);
@@ -2021,7 +2079,7 @@ export class NavigatorStore {
   }
 
   private collectDragDocIds(payload: DragPayload): string[] {
-    return [payload.docId, ...(payload.extraDocIds ?? [])].filter(Boolean);
+    return [payload.docId, ...(Array.isArray(payload.extraDocIds) ? payload.extraDocIds : [])].filter(Boolean);
   }
 
   private getAncestorsMap(): Map<string, string[]> {
@@ -2052,10 +2110,11 @@ export class NavigatorStore {
   async reorderDocsToTarget(
     payload: DragPayload,
     targetDocId: string,
-    position: "before" | "after"
+    position: "before" | "after",
+    fromTree = false
   ): Promise<void> {
     if (this.collectDragDocIds(payload).length <= 1) {
-      return this.reorderDocToTarget(payload, targetDocId, position);
+      return this.reorderDocToTarget(payload, targetDocId, position, fromTree);
     }
     const targetDoc = this.treeData.docById.get(targetDocId);
     if (!targetDoc) return;
@@ -2077,8 +2136,9 @@ export class NavigatorStore {
         await moveDocs(relocate.map((doc) => doc.path), targetDoc.notebookId, targetFolderPath);
       }
       await reorderDocs(sources.map((doc) => doc.id), targetDocId, position);
+      if (fromTree) this.saveFolderDrop(targetDoc, sources.map(doc => doc.id), position);
+      const files = await this.captureDocOrder(targetDoc.notebookId, targetFolderPath);
       if (relocate.length > 0) {
-        const files = await this.captureDocOrder(targetDoc.notebookId, targetFolderPath);
         const parentHpath = targetParent?.hpath ?? "";
         for (const doc of relocate) {
           this.finishLocalMove(
@@ -2090,7 +2150,7 @@ export class NavigatorStore {
           );
         }
       }
-      if (this.config.sortBy !== "custom") this.setSortBy("custom");
+      this.updateConfig(fromTree ? { navSortBy: "custom" } : { sortBy: "custom" });
       showMessage(this.t("batchMoveSuccess", { count: sources.length }), 2500, "info");
       this.clearDocSelection();
       this.scheduleRefresh(800);

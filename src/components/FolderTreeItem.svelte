@@ -124,9 +124,8 @@
     );
   }
 
-  function isSameLevelDoc(): boolean {
-    const payload = store.draggingPayload;
-    if (!payload || !node.docId) return false;
+  function isSameLevelDoc(payload = store.draggingPayload): boolean {
+    if (!payload || !node.docId || (payload.extraDocIds && !Array.isArray(payload.extraDocIds))) return false;
     const target = store.treeData.docById.get(node.docId);
     if (!target) return false;
     // A batch drag only reorders when every selected doc shares the target's parent.
@@ -223,8 +222,8 @@
     store.draggingPayload = null;
     if (!payload) return;
 
-    if (node.kind !== "notebook" && node.docId && pos !== "into" && isSameLevelDoc()) {
-      void store.reorderDocsToTarget(payload, node.docId, pos === "after" ? "after" : "before");
+    if (node.kind !== "notebook" && node.docId && pos !== "into" && isSameLevelDoc(payload)) {
+      void store.reorderDocsToTarget(payload, node.docId, pos === "after" ? "after" : "before", true);
     } else {
       void store.moveDocsToTarget(payload, node.notebookId, node.path, node.docId);
     }

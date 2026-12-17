@@ -689,6 +689,16 @@ export function getGroupedNotesForSelection(
   const query = options.searchQuery.trim().toLowerCase();
   const folderCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 
+  function compareFolders(a: DocItem, b: DocItem): number {
+    if ((options.navSortBy ?? "custom") === "custom") {
+      const diff = (customOrderMap[a.id] ?? Infinity) - (customOrderMap[b.id] ?? Infinity);
+      if (diff) return diff;
+    }
+    return options.navSortBy === "name-desc"
+      ? folderCollator.compare(b.title, a.title)
+      : folderCollator.compare(a.title, b.title);
+  }
+
   function buildNotebookGrouped(
     notebookId: string,
     rootParentId: string | null
@@ -725,7 +735,7 @@ export function getGroupedNotesForSelection(
       }
 
       leafDocs.sort((a, b) => compareDocs(a, b, options.sortBy, true));
-      subfolderDocs.sort((a, b) => folderCollator.compare(a.title, b.title));
+      subfolderDocs.sort(compareFolders);
 
       const subgroups: NoteFolderGroup[] = [];
       let totalNoteCount = leafDocs.length;
@@ -763,7 +773,7 @@ export function getGroupedNotesForSelection(
     }
 
     directNotes.sort((a, b) => compareDocs(a, b, options.sortBy, true));
-    topSubfolders.sort((a, b) => folderCollator.compare(a.title, b.title));
+    topSubfolders.sort(compareFolders);
 
     const groups: NoteFolderGroup[] = [];
     let totalCount = directNotes.length;

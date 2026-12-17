@@ -455,6 +455,7 @@ export async function listDocsByPath(
   }>("/api/filetree/listDocsByPath", {
     notebook,
     path,
+    sort: 6, // SiYuan custom order, independent of the device default
     showHidden: false,
     ignoreMaxListHint: true,
     maxListCount: 10240,

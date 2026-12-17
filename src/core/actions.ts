@@ -1,3 +1,4 @@
+import { escapeHtml } from "./escape";
 import { confirm, Dialog, Menu, openDocTreeMenu, openEmoji, openInputDialog } from "siyuan";
 import { mount, unmount } from "svelte";
 import MoveToFolderDialog from "../components/MoveToFolderDialog.svelte";
@@ -83,7 +84,7 @@ export function promptDeleteDoc(store: NavigatorStore, doc: DocItem): void {
   }
   confirm(
     store.t("confirmDeleteTitle"),
-    store.t("confirmDeleteDesc", { title: doc.title || store.t("untitledNote") }),
+    escapeHtml(store.t("confirmDeleteDesc", { title: doc.title || store.t("untitledNote") })),
     () => {
       void store.deleteDocument(doc);
     },

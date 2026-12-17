@@ -4,7 +4,7 @@
 
 # 书页（Folio）— 思源笔记三分栏文件树与文档导航插件
 
-[![Release](https://img.shields.io/badge/version-v0.4.11-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
+[![Release](https://img.shields.io/badge/version-v0.4.12-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
 [![License](https://img.shields.io/badge/license-MIT-059669?style=flat-square)](./LICENSE)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.0.0-6366f1?style=flat-square)](https://b3log.org/siyuan/)
 
@@ -73,6 +73,7 @@
 
 ## 更新日志
 
+- **v0.4.12** — 修复同级文件夹拖拽和批量排序，保存笔记本顺序及插件设置。思源同步完成或手机回到前台时重新加载配置。加强拖拽路径校验和弹窗文本转义。
 - **v0.4.11** — 新建文件夹即时显示；Ctrl/Cmd 与 Shift 多选、批量排序与批量移动（含文件夹选择器）；Ctrl/Cmd + 右键调出思源原版菜单；修复移动文档 / 文件夹后闪现消失、需刷新才出现的问题。
 - **v0.4.10** — 导航栏 / 列表栏各自独立的工具栏图标大小与间距设置、随图标大小联动（或手动指定）的工具栏高度、目录箭头放大加粗并同步缩进引导线。
 - **v0.4.9** — 全设置页分组化；新增「主文件夹区分」图标效果；紧凑视图改为默认并新增精简项目高度与文字缩放；导航栏外观重做并新增「随行高调整文字大小」；紧凑 / 卡片命名与菜单层级调整。
@@ -117,6 +118,14 @@
 2. 解压至思源工作空间的 `data/plugins/folio/` 目录，重启思源或在插件管理中启用。
 
 ---
+
+## 设置与排序同步
+
+书页将插件设置、笔记本顺序和文档排序保存在工作空间的 `data/storage/petal/folio/config.json`。在电脑和手机上安装相同版本的书页，并让思源同步同一个工作空间，确保该文件没有被同步规则排除。
+
+在电脑端拖动文件夹后，先完成电脑端同步，再在手机端同步。书页会在同步完成或应用回到前台时重新读取设置。手动排序对应导航栏的「自定义」模式。手机仍会根据屏幕宽度切换单栏。
+
+两台设备同时离线修改时，思源可能只保留其中一份配置。切换设备前请先完成同步。
 
 ## 本地开发与构建
 
