@@ -207,6 +207,7 @@ export default class FolioPlugin extends Plugin {
       this.settingsDialog = null;
     }
 
+    this.store.beginSettingsEdit();
     let mountedRef: Record<string, unknown> | null = null;
     const frontend = getFrontend();
     const isMobile = frontend === "mobile" || frontend === "browser-mobile";
@@ -216,6 +217,7 @@ export default class FolioPlugin extends Plugin {
       width: isMobile ? "94vw" : "760px",
       height: isMobile ? "82vh" : "600px",
       destroyCallback: () => {
+        this.store.cancelSettingsEdit();
         if (mountedRef) {
           void unmount(mountedRef);
           mountedRef = null;
@@ -229,7 +231,17 @@ export default class FolioPlugin extends Plugin {
     if (host) {
       mountedRef = mount(SettingsModal, {
         target: host,
-        props: { store: this.store },
+        props: {
+          store: this.store,
+          onConfirm: () => {
+            this.store.commitSettingsEdit();
+            dialog.destroy();
+          },
+          onCancel: () => {
+            this.store.cancelSettingsEdit();
+            dialog.destroy();
+          },
+        },
       });
       this.settingsInstance = mountedRef;
     }

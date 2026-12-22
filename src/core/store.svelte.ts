@@ -1,4 +1,4 @@
-import { SettingsQueue, readSettings } from "./settings";
+import { SettingsQueue, diffConfigChanges, readSettings } from "./settings";
 import { escapeHtml } from "./escape";
 import { getActiveEditor, getFrontend, openMobileFileById, openTab, showMessage as notify, type Plugin } from "siyuan";
 import {
@@ -27,6 +27,7 @@ import {
   buildDocItems,
   buildHybridTree,
   buildTagTree,
+  extractSiyuanDocId,
   filterBatchMoveIds,
   filterNotebookRootDocs,
   filterOutDeletedRows,
@@ -38,9 +39,11 @@ import {
   getNotesForSelection,
   getWorkspaceName,
   groupNotesByDate,
+  isDocFolder,
   mergePendingCreates,
   mergeSqlAndTreeRows,
   buildOptimisticMoveRows,
+  normalizeForcedDocIds,
   parseIal,
   reconcilePendingMoves,
   resolveDocSelection,
@@ -163,6 +166,7 @@ export class NavigatorStore {
   );
 
   hiddenNodeSet = $derived.by(() => new Set(this.config.hiddenNodeIds));
+  forcedDocSet = $derived.by(() => new Set(this.config.forcedDocIds));
 
   docs = $derived.by<DocItem[]>(() => {
     const built = buildDocItems(this.rawRows, {
@@ -173,8 +177,18 @@ export class NavigatorStore {
       previewFlagsKey: this.previewFlagsKey,
     });
     return this.config.hideNotebookRootDoc
-      ? filterNotebookRootDocs(built, this.notebooks)
+      ? filterNotebookRootDocs(built, this.notebooks, this.forcedDocSet)
       : built;
+  });
+
+  folderCandidateDocs = $derived.by<DocItem[]>(() => {
+    const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+    return this.docs
+      .filter(
+        (doc) =>
+          (doc.subFileCount > 0 || doc.isExplicitFolder) && !this.forcedDocSet.has(doc.id)
+      )
+      .sort((a, b) => collator.compare(a.hpath || a.title, b.hpath || b.title));
   });
 
   orderedNotebooks = $derived.by(() => {
@@ -189,7 +203,8 @@ export class NavigatorStore {
       this.docs,
       this.config.navSortBy,
       this.hiddenNodeSet,
-      this.config.showHiddenItems
+      this.config.showHiddenItems,
+      this.forcedDocSet
     )
   );
 
@@ -236,7 +251,7 @@ export class NavigatorStore {
       }
       const doc = this.treeData.docById.get(id);
       if (!doc) continue;
-      if (doc.subFileCount > 0 || doc.isExplicitFolder) {
+      if (isDocFolder(doc, this.forcedDocSet)) {
         const node = this.treeData.folderNodeById.get(doc.id);
         if (node) {
           result.push({ id, kind: "folder", name: node.name, node });
@@ -302,6 +317,7 @@ export class NavigatorStore {
       hiddenNodeIds: this.hiddenNodeSet,
       showHiddenItems: this.config.showHiddenItems,
       favoriteIds: this.config.favoriteIds,
+      forcedDocIds: this.forcedDocSet,
     });
   });
 
@@ -397,11 +413,45 @@ export class NavigatorStore {
   });
 
   private settings: SettingsQueue;
+  private settingsEditSnapshot = $state<NavigatorConfig | null>(null);
   private disposed = false;
   private retryTimer?: number;
 
+  hasPendingSettingsChanges = $derived.by(
+    () =>
+      this.settingsEditSnapshot !== null &&
+      Object.keys(diffConfigChanges(this.settingsEditSnapshot, this.config)).length > 0
+  );
+
+  beginSettingsEdit(): void {
+    this.settingsEditSnapshot = JSON.parse(JSON.stringify(this.config)) as NavigatorConfig;
+  }
+
+  commitSettingsEdit(): void {
+    const snapshot = this.settingsEditSnapshot;
+    if (!snapshot) return;
+    const patch = diffConfigChanges(snapshot, this.config);
+    this.settingsEditSnapshot = null;
+    if (Object.keys(patch).length === 0) return;
+    if (this.saveConfigTimer !== null) {
+      window.clearTimeout(this.saveConfigTimer);
+      this.saveConfigTimer = null;
+    }
+    this.settings.stage(patch);
+    void this.syncSettings();
+  }
+
+  cancelSettingsEdit(): void {
+    const snapshot = this.settingsEditSnapshot;
+    if (!snapshot) return;
+    this.settingsEditSnapshot = null;
+    this.config = snapshot;
+    setCustomDocOrder(this.config.docOrder);
+    if (!this.disposed && this.rawRows.length) void this.ensureVisibleMeta();
+  }
+
   syncSettings = async () => {
-    if (this.disposed) return;
+    if (this.disposed || this.settingsEditSnapshot !== null) return;
     window.clearTimeout(this.retryTimer);
     try {
       await this.settings.sync();
@@ -495,6 +545,7 @@ export class NavigatorStore {
         raw.docOrder && typeof raw.docOrder === "object" && !Array.isArray(raw.docOrder)
           ? raw.docOrder
           : DEFAULT_CONFIG.docOrder,
+      forcedDocIds: normalizeForcedDocIds(raw.forcedDocIds),
       showShortcutAll:
         typeof raw.showShortcutAll === "boolean"
           ? raw.showShortcutAll
@@ -1260,18 +1311,23 @@ export class NavigatorStore {
       this.updateConfig(patch);
     }
 
-    if (doc.parentDocId) {
-      const parentDoc = this.treeData.docById.get(doc.parentDocId);
-      if (parentDoc) {
-        this.selection = {
-          kind: "folder",
-          notebookId: parentDoc.notebookId,
-          docId: parentDoc.id,
-          path: parentDoc.path,
-        };
-      } else {
-        this.selection = { kind: "notebook", notebookId: doc.notebookId };
+    let targetFolder: DocItem | undefined;
+    for (let i = doc.ancestorIds.length - 1; i >= 0; i--) {
+      const ancId = doc.ancestorIds[i];
+      if (!this.treeData.folderNodeById.has(ancId)) continue;
+      const ancDoc = this.treeData.docById.get(ancId);
+      if (ancDoc) {
+        targetFolder = ancDoc;
+        break;
       }
+    }
+    if (targetFolder) {
+      this.selection = {
+        kind: "folder",
+        notebookId: targetFolder.notebookId,
+        docId: targetFolder.id,
+        path: targetFolder.path,
+      };
     } else {
       this.selection = { kind: "notebook", notebookId: doc.notebookId };
     }
@@ -1655,10 +1711,69 @@ export class NavigatorStore {
     }
   }
 
+  isForcedDoc(docId: string): boolean {
+    return this.forcedDocSet.has(docId);
+  }
+
+  addForcedDoc(rawInput: string, options?: { notify?: boolean }): boolean {
+    const id = extractSiyuanDocId(rawInput);
+    if (!id) return false;
+    if (this.forcedDocSet.has(id)) return false;
+
+    const currentDoc = this.treeData.docById.get(id);
+    this.updateConfig({
+      forcedDocIds: [...this.config.forcedDocIds, id],
+    });
+
+    if (this.selection.kind === "folder" && this.selection.docId === id) {
+      let fallbackFolder: DocItem | undefined;
+      if (currentDoc) {
+        for (let i = currentDoc.ancestorIds.length - 1; i >= 0; i--) {
+          const ancId = currentDoc.ancestorIds[i];
+          if (ancId === id || !this.treeData.folderNodeById.has(ancId)) continue;
+          const ancDoc = this.treeData.docById.get(ancId);
+          if (ancDoc) {
+            fallbackFolder = ancDoc;
+            break;
+          }
+        }
+      }
+      if (fallbackFolder) {
+        this.selection = {
+          kind: "folder",
+          notebookId: fallbackFolder.notebookId,
+          docId: fallbackFolder.id,
+          path: fallbackFolder.path,
+        };
+      } else {
+        this.selection = { kind: "notebook", notebookId: this.selection.notebookId };
+      }
+    }
+
+    if (options?.notify) {
+      const title = currentDoc?.title || id;
+      showMessage(this.t("treatedAsDocumentToast", { title }), 2500, "info");
+    }
+    return true;
+  }
+
+  removeForcedDoc(docId: string, options?: { notify?: boolean }): boolean {
+    if (!this.forcedDocSet.has(docId)) return false;
+    const next = this.config.forcedDocIds.filter((id) => id !== docId);
+    this.updateConfig({ forcedDocIds: next });
+    if (options?.notify) {
+      const doc = this.treeData.docById.get(docId);
+      const title = doc?.title || docId;
+      showMessage(this.t("restoredAsFolderToast", { title }), 2500, "info");
+    }
+    return true;
+  }
+
   updateConfig(patch: Partial<NavigatorConfig>): void {
-    this.settings.stage(patch);
     this.config = { ...this.config, ...patch };
     if (patch.docOrder !== undefined) setCustomDocOrder(this.config.docOrder);
+    if (this.settingsEditSnapshot !== null) return;
+    this.settings.stage(patch);
     if (this.saveConfigTimer !== null) {
       window.clearTimeout(this.saveConfigTimer);
     }
@@ -1909,6 +2024,9 @@ export class NavigatorStore {
   }
 
   async toggleFolderFlag(doc: DocItem): Promise<void> {
+    if (!doc.isExplicitFolder && this.isForcedDoc(doc.id)) {
+      this.removeForcedDoc(doc.id);
+    }
     await this.setCustomDocAttr(doc.id, "custom-nn-folder", doc.isExplicitFolder ? "" : "1");
   }
 

@@ -3,7 +3,7 @@
   import pluginMeta from "../../plugin.json";
   import FolderIconGlyph from "./FolderIconGlyph.svelte";
   import { promptRebuildIndex } from "../core/actions";
-  import { FOLDER_COLOR_SWATCHES } from "../core/mapper";
+  import { extractSiyuanDocId, FOLDER_COLOR_SWATCHES } from "../core/mapper";
   import {
     GITHUB_ICON_PATH,
     LIST_TOOLBAR_ICON_PATHS,
@@ -26,9 +26,11 @@
 
   interface Props {
     store: NavigatorStore;
+    onConfirm?: () => void;
+    onCancel?: () => void;
   }
 
-  let { store }: Props = $props();
+  let { store, onConfirm, onCancel }: Props = $props();
 
   type TabId =
     | "general"
@@ -93,8 +95,79 @@
       }
     );
   }
+
+  let forcedDocQuery = $state("");
+  let showForcedDocPicker = $state(false);
+
+  let notebookNameById = $derived.by(() => {
+    const map = new Map<string, string>();
+    for (const nb of store.notebooks) {
+      map.set(nb.id, nb.name);
+    }
+    return map;
+  });
+
+  let forcedDocCandidates = $derived.by(() => {
+    const q = forcedDocQuery.trim().toLowerCase();
+    const list = store.folderCandidateDocs;
+    if (!q) {
+      return showForcedDocPicker ? list.slice(0, 30) : [];
+    }
+    return list
+      .filter(
+        (doc) =>
+          doc.title.toLowerCase().includes(q) ||
+          doc.hpath.toLowerCase().includes(q) ||
+          doc.id.toLowerCase().includes(q)
+      )
+      .slice(0, 30);
+  });
+
+  let forcedDocRecords = $derived.by(() =>
+    store.config.forcedDocIds.map((id) => {
+      const doc = store.treeData.docById.get(id);
+      return {
+        id,
+        title: doc?.title || store.t("forcedDocNotFound"),
+        hpath: doc?.hpath || "",
+        notebookName: doc ? notebookNameById.get(doc.notebookId) || "" : "",
+        found: Boolean(doc),
+      };
+    })
+  );
+
+  function addForcedDocById(docId: string) {
+    if (store.isForcedDoc(docId)) {
+      showMessage(store.t("forcedDocAlreadyAdded"), 2000, "info");
+      return;
+    }
+    if (store.addForcedDoc(docId)) {
+      forcedDocQuery = "";
+    }
+  }
+
+  function handleAddForcedDocInput() {
+    const raw = forcedDocQuery.trim();
+    if (!raw) return;
+    const isSiyuanId = /\d{14}-[a-z0-9]{7}/i.test(raw);
+    const extracted = extractSiyuanDocId(raw);
+    const targetId = isSiyuanId
+      ? extracted
+      : forcedDocCandidates.length === 1
+        ? forcedDocCandidates[0].id
+        : store.treeData.docById.has(raw)
+          ? raw
+          : "";
+    if (!targetId) {
+      showMessage(store.t("forcedDocInvalidInput"), 2500, "info");
+      showForcedDocPicker = true;
+      return;
+    }
+    addForcedDocById(targetId);
+  }
 </script>
 
+<div class="nn-settings-shell">
 <div class="nn-settings-root">
   <aside class="nn-settings-sidebar">
     <button
@@ -235,6 +308,103 @@
               checked={store.config.hideNotebookRootDoc}
               onchange={() => store.toggleViewOption("hideNotebookRootDoc")}
             />
+          </div>
+        </div>
+      </div>
+
+      <div class="nn-setting-group">
+        <div class="nn-setting-group-title">{store.t("settingsGroupFolderMapping")}</div>
+        <div class="nn-setting-group-card">
+          <div class="nn-setting-row is-stack-mobile">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingForcedDocs")}</div>
+              <div class="nn-setting-desc">{store.t("settingForcedDocsDesc")}</div>
+            </div>
+          </div>
+
+          <div class="nn-forced-docs-box">
+            <div class="nn-forced-docs-input-row">
+              <input
+                type="text"
+                class="b3-text-field nn-forced-docs-input"
+                placeholder={store.t("settingForcedDocsPlaceholder")}
+                bind:value={forcedDocQuery}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddForcedDocInput();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                class="b3-button b3-button--outline"
+                onclick={handleAddForcedDocInput}
+              >
+                {store.t("settingForcedDocsAdd")}
+              </button>
+              <button
+                type="button"
+                class="b3-button b3-button--outline"
+                onclick={() => (showForcedDocPicker = !showForcedDocPicker)}
+              >
+                {store.t("settingForcedDocsPickToggle")}
+              </button>
+            </div>
+
+            {#if forcedDocQuery.trim() || showForcedDocPicker}
+              <div class="nn-forced-docs-picker">
+                {#each forcedDocCandidates as doc (doc.id)}
+                  <button
+                    type="button"
+                    class="nn-forced-docs-candidate"
+                    onclick={() => addForcedDocById(doc.id)}
+                  >
+                    <span class="nn-forced-docs-candidate-title">
+                      {doc.title || store.t("untitledNote")}
+                    </span>
+                    <span class="nn-forced-docs-candidate-meta">
+                      {notebookNameById.get(doc.notebookId) || ""}{doc.hpath}
+                    </span>
+                  </button>
+                {:else}
+                  <div class="nn-forced-docs-empty">{store.t("settingForcedDocsPickEmpty")}</div>
+                {/each}
+              </div>
+            {/if}
+
+            <div class="nn-forced-docs-list-header">
+              <span>{store.t("settingForcedDocsCount", { count: forcedDocRecords.length })}</span>
+            </div>
+
+            {#if forcedDocRecords.length > 0}
+              <div class="nn-forced-docs-list">
+                {#each forcedDocRecords as rec (rec.id)}
+                  <div class="nn-forced-docs-item">
+                    <div class="nn-forced-docs-item-main">
+                      <div class="nn-forced-docs-item-title" class:is-missing={!rec.found}>
+                        {rec.title}
+                      </div>
+                      <div class="nn-forced-docs-item-meta">
+                        {#if rec.notebookName || rec.hpath}
+                          <span>{rec.notebookName}{rec.hpath}</span>
+                        {/if}
+                        <code class="nn-forced-docs-id">{rec.id}</code>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      class="b3-button b3-button--outline nn-forced-docs-remove-btn"
+                      onclick={() => store.removeForcedDoc(rec.id)}
+                    >
+                      {store.t("settingForcedDocsRemove")}
+                    </button>
+                  </div>
+                {/each}
+              </div>
+            {:else}
+              <div class="nn-forced-docs-empty">{store.t("settingForcedDocsEmpty")}</div>
+            {/if}
           </div>
         </div>
       </div>
@@ -1491,4 +1661,29 @@
       </div>
     {/if}
   </div>
+</div>
+
+<div class="nn-settings-footer">
+  <div class="nn-settings-footer-status">
+    {#if store.hasPendingSettingsChanges}
+      <span>{store.t("settingsUnsavedChanges")}</span>
+    {/if}
+  </div>
+  <div class="nn-settings-footer-actions">
+    <button
+      type="button"
+      class="b3-button b3-button--cancel"
+      onclick={() => onCancel?.()}
+    >
+      {store.t("cancel")}
+    </button>
+    <button
+      type="button"
+      class="b3-button b3-button--text"
+      onclick={() => onConfirm?.()}
+    >
+      {store.t("confirm")}
+    </button>
+  </div>
+</div>
 </div>

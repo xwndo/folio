@@ -235,11 +235,19 @@ export function openDocContextMenu(
     click: () => store.toggleFavorite(doc.id),
   });
 
-  menu.addItem({
-    icon: "iconFolder",
-    label: doc.isExplicitFolder ? store.t("unmarkAsFolder") : store.t("markAsFolder"),
-    click: () => void store.toggleFolderFlag(doc),
-  });
+  if (store.isForcedDoc(doc.id)) {
+    menu.addItem({
+      icon: "iconFolder",
+      label: store.t("restoreAsFolder"),
+      click: () => store.removeForcedDoc(doc.id, { notify: true }),
+    });
+  } else {
+    menu.addItem({
+      icon: "iconFolder",
+      label: doc.isExplicitFolder ? store.t("unmarkAsFolder") : store.t("markAsFolder"),
+      click: () => void store.toggleFolderFlag(doc),
+    });
+  }
 
   menu.addItem({
     icon: "iconAdd",
@@ -349,6 +357,12 @@ export function openFolderNodeContextMenu(
         click: () => void store.toggleFolderFlag(parentDoc),
       });
     }
+
+    menu.addItem({
+      icon: "iconFile",
+      label: store.t("treatAsDocument"),
+      click: () => store.addForcedDoc(parentDoc.id, { notify: true }),
+    });
 
     menu.addItem({
       icon: "iconTheme",

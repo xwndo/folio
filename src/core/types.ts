@@ -239,6 +239,8 @@ export interface NavigatorConfig {
   /** docId -> order index, captured from file-tree order after drag sort */
   notebookOrder: string[];
   docOrder: Record<string, number>;
+  /** SiYuan document IDs forced to render as regular documents even if they have subdocs or folder flag. */
+  forcedDocIds: string[];
   navSortBy: NavSortOrder;
   showShortcutsSection: boolean;
   showShortcutAll: boolean;
@@ -344,6 +346,7 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   sortBy: "updated-desc",
   notebookOrder: [],
   docOrder: {},
+  forcedDocIds: [],
   navSortBy: "custom",
   showShortcutsSection: true,
   showShortcutAll: true,

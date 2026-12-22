@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG, type NavigatorConfig } from "../core/types";
-import { SettingsQueue, parseSettings, readSettings } from "../core/settings";
+import { SettingsQueue, diffConfigChanges, parseSettings, readSettings } from "../core/settings";
 import { escapeHtml } from "../core/escape";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -72,4 +72,26 @@ it("distinguishes missing files from failed reads and rejects error envelopes", 
 
 it("escapes document titles for HTML dialogs and messages", () => {
   expect(escapeHtml("<b>A&B</b>")).toBe("&lt;b&gt;A&amp;B&lt;/b&gt;");
+});
+
+it("persists forcedDocIds across devices", async () => {
+  const { device, disk } = workspace();
+  const pc = device("pc"), phone = device("phone");
+  pc.queue.stage({ forcedDocIds: ["20260101120000-abc1234"] });
+  await pc.queue.sync();
+  await phone.queue.sync();
+  expect(phone.current().forcedDocIds).toEqual(["20260101120000-abc1234"]);
+  expect(parseSettings(disk()).forcedDocIds).toEqual(["20260101120000-abc1234"]);
+});
+
+it("diffs only changed settings keys for confirm/cancel commits", () => {
+  const before = structuredClone(DEFAULT_CONFIG);
+  const after = structuredClone(DEFAULT_CONFIG);
+  after.showDate = false;
+  after.forcedDocIds = ["20260101120000-abc1234"];
+  expect(diffConfigChanges(before, before)).toEqual({});
+  expect(diffConfigChanges(before, after)).toEqual({
+    showDate: false,
+    forcedDocIds: ["20260101120000-abc1234"],
+  });
 });

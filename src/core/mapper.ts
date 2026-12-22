@@ -251,12 +251,44 @@ export function buildDocItems(
   });
 }
 
+export function isDocFolder(
+  doc: DocItem,
+  forcedDocIds?: ReadonlySet<string>
+): boolean {
+  if (forcedDocIds?.has(doc.id)) return false;
+  return doc.subFileCount > 0 || doc.isExplicitFolder;
+}
+
+export function normalizeForcedDocIds(ids: unknown): string[] {
+  if (!Array.isArray(ids)) return [];
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const item of ids) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+const SIYUAN_DOC_ID_PATTERN = /\d{14}-[a-z0-9]{7}/i;
+
+export function extractSiyuanDocId(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed) return "";
+  const match = trimmed.match(SIYUAN_DOC_ID_PATTERN);
+  return match ? match[0] : trimmed;
+}
+
 export function buildHybridTree(
   notebooks: SiyuanNotebook[],
   docs: DocItem[],
   navSortBy: NavSortOrder = "custom",
   hiddenNodeIds?: Set<string>,
-  showHiddenItems = true
+  showHiddenItems = true,
+  forcedDocIds?: ReadonlySet<string>
 ): {
   notebookNodes: FolderNode[];
   docById: Map<string, DocItem>;
@@ -305,7 +337,7 @@ export function buildHybridTree(
     const direct = childrenDocsByParent.get(parentKey) ?? [];
     let total = 0;
     for (const child of direct) {
-      if (child.subFileCount > 0 || child.isExplicitFolder) {
+      if (isDocFolder(child, forcedDocIds)) {
         total += getTotalLeafCount(`doc:${child.id}`);
       } else {
         total += 1;
@@ -319,7 +351,7 @@ export function buildHybridTree(
     const direct = childrenDocsByParent.get(parentKey) ?? [];
     let count = 0;
     for (const child of direct) {
-      if (child.subFileCount === 0 && !child.isExplicitFolder) {
+      if (!isDocFolder(child, forcedDocIds)) {
         count++;
       }
     }
@@ -371,7 +403,7 @@ export function buildHybridTree(
   function buildChildFolderNodes(parentKey: string): FolderNode[] {
     const directDocs = childrenDocsByParent.get(parentKey) ?? [];
     const folderDocs = directDocs.filter((doc) => {
-      if (doc.subFileCount === 0 && !doc.isExplicitFolder) return false;
+      if (!isDocFolder(doc, forcedDocIds)) return false;
       if (!showHiddenItems && hiddenNodeIds?.has(doc.id)) return false;
       return true;
     });
@@ -669,6 +701,7 @@ export function getGroupedNotesForSelection(
     hiddenNodeIds?: Set<string>;
     showHiddenItems?: boolean;
     favoriteIds?: string[];
+    forcedDocIds?: ReadonlySet<string>;
   }
 ): {
   directNotes: DocItem[];
@@ -727,7 +760,7 @@ export function getGroupedNotesForSelection(
       const subfolderDocs: DocItem[] = [];
 
       for (const child of children) {
-        if (child.subFileCount > 0 || child.isExplicitFolder) {
+        if (isDocFolder(child, options.forcedDocIds)) {
           subfolderDocs.push(child);
         } else if (matchesDocSearch(child, query)) {
           leafDocs.push(child);
@@ -765,7 +798,7 @@ export function getGroupedNotesForSelection(
     const topSubfolders: DocItem[] = [];
 
     for (const child of rootChildren) {
-      if (child.subFileCount > 0 || child.isExplicitFolder) {
+      if (isDocFolder(child, options.forcedDocIds)) {
         topSubfolders.push(child);
       } else if (matchesDocSearch(child, query)) {
         directNotes.push(child);
@@ -949,7 +982,7 @@ export function getGroupedNotesForSelection(
 
       const doc = docById.get(favId);
       if (!doc) continue;
-      if (doc.subFileCount > 0 || doc.isExplicitFolder) {
+      if (isDocFolder(doc, options.forcedDocIds)) {
         if ((!showHidden && hiddenSet?.has(doc.id)) || seenGroupIds.has(doc.id)) continue;
         seenGroupIds.add(doc.id);
 
@@ -1571,7 +1604,8 @@ export function getWorkspaceName(
 
 export function filterNotebookRootDocs(
   docs: DocItem[],
-  notebooks: SiyuanNotebook[]
+  notebooks: SiyuanNotebook[],
+  forcedDocIds?: ReadonlySet<string>
 ): DocItem[] {
   if (docs.length === 0 || notebooks.length === 0) return docs;
   const notebookNameById = new Map<string, string>();
@@ -1584,7 +1618,7 @@ export function filterNotebookRootDocs(
   if (notebookNameById.size === 0) return docs;
 
   return docs.filter((doc) => {
-    if (doc.parentDocId !== null || doc.subFileCount > 0) {
+    if (doc.parentDocId !== null || doc.subFileCount > 0 || forcedDocIds?.has(doc.id)) {
       return true;
     }
     const nbName = notebookNameById.get(doc.notebookId);

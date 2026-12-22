@@ -18,6 +18,19 @@ export function parseSettings(value: unknown): Patch {
   }));
 }
 
+export function diffConfigChanges(
+  before: NavigatorConfig,
+  after: NavigatorConfig
+): Patch {
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(DEFAULT_CONFIG) as Array<keyof NavigatorConfig>) {
+    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
+      patch[key] = JSON.parse(JSON.stringify(after[key]));
+    }
+  }
+  return patch as Patch;
+}
+
 // Read the actual workspace file. Plugin.loadData can return stale session data on failure.
 export async function readSettings(): Promise<Patch> {
   const controller = new AbortController();

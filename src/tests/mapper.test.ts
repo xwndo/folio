@@ -13,6 +13,7 @@ import {
   decideSwipeTarget,
   escapeSqlString,
   extractFirstMarkdownImage,
+  extractSiyuanDocId,
   extractTitleImgUrl,
   filterBatchMoveIds,
   filterNotebookRootDocs,
@@ -30,8 +31,10 @@ import {
   getNotesForSelection,
   getWorkspaceName,
   groupNotesByDate,
+  isDocFolder,
   mergePendingCreates,
   mergeSqlAndTreeRows,
+  normalizeForcedDocIds,
   parseDocPath,
   parseIal,
   parseTags,
@@ -1691,5 +1694,105 @@ describe("buildOptimisticMoveRows (moved folder keeps its hierarchy)", () => {
       path: "/nb-new/doc.sy",
       hpath: "/Doc",
     });
+  });
+});
+
+describe("forcedDocIds (treat folders as regular documents)", () => {
+  const nb: SiyuanNotebook[] = [
+    { id: "nb-1", name: "Notes", icon: "", sort: 0, closed: false },
+  ];
+
+  const rows: RawDocRow[] = [
+    {
+      id: "20260101120000-folder1",
+      box: "nb-1",
+      path: "/20260101120000-folder1.sy",
+      hpath: "/Notes",
+      content: "Notes",
+      created: "20260101120000",
+      updated: "20260102120000",
+      ial: '{: id="20260101120000-folder1" custom-nn-folder="1"}',
+    },
+    {
+      id: "20260101120001-child01",
+      box: "nb-1",
+      path: "/20260101120000-folder1/20260101120001-child01.sy",
+      hpath: "/Notes/Child",
+      content: "Child",
+      created: "20260101120001",
+      updated: "20260102120001",
+    },
+    {
+      id: "20260101120002-leaf002",
+      box: "nb-1",
+      path: "/20260101120002-leaf002.sy",
+      hpath: "/Leaf",
+      content: "Leaf",
+      created: "20260101120002",
+      updated: "20260102120002",
+    },
+  ];
+
+  it("extracts SiYuan document IDs and normalizes lists", () => {
+    expect(extractSiyuanDocId("  20260101120000-folder1  ")).toBe("20260101120000-folder1");
+    expect(extractSiyuanDocId("siyuan://blocks/20260101120000-folder1")).toBe("20260101120000-folder1");
+    expect(extractSiyuanDocId('((20260101120000-folder1 "Title"))')).toBe("20260101120000-folder1");
+    expect(extractSiyuanDocId("/20260101120000-folder1.sy")).toBe("20260101120000-folder1");
+    expect(extractSiyuanDocId("   ")).toBe("");
+    expect(normalizeForcedDocIds([" a ", "b", "a", "", 123, null])).toEqual(["a", "b"]);
+  });
+
+  it("hides forced docs from folder tree and counts them as direct leaves", () => {
+    const docs = buildDocItems(rows);
+    const forced = new Set(["20260101120000-folder1"]);
+    expect(isDocFolder(docs[0])).toBe(true);
+    expect(isDocFolder(docs[0], forced)).toBe(false);
+
+    const tree = buildHybridTree(nb, docs, "custom", undefined, true, forced);
+    const nbNode = tree.notebookNodes[0];
+    expect(nbNode.children).toHaveLength(0);
+    expect(nbNode.directLeafCount).toBe(2);
+    expect(nbNode.totalLeafCount).toBe(2);
+  });
+
+  it("renders forced docs in directNotes instead of folder groups and favorites groups", () => {
+    const docs = buildDocItems(rows);
+    const forced = new Set(["20260101120000-folder1"]);
+
+    const grouped = getGroupedNotesForSelection(docs, { kind: "notebook", notebookId: "nb-1" }, {
+      searchQuery: "",
+      sortBy: "title-asc",
+      notebooks: nb,
+      forcedDocIds: forced,
+    });
+    expect(grouped.groups).toHaveLength(0);
+    expect(grouped.directNotes.map((d) => d.id)).toContain("20260101120000-folder1");
+
+    const favGrouped = getGroupedNotesForSelection(docs, { kind: "favorites" }, {
+      searchQuery: "",
+      sortBy: "title-asc",
+      notebooks: nb,
+      favoriteIds: ["20260101120000-folder1"],
+      forcedDocIds: forced,
+    });
+    expect(favGrouped.groups).toHaveLength(0);
+    expect(favGrouped.directNotes.map((d) => d.id)).toEqual(["20260101120000-folder1"]);
+  });
+
+  it("keeps forced notebook root placeholder docs visible when filtering", () => {
+    const singleRow: RawDocRow[] = [
+      {
+        id: "20260101120009-root009",
+        box: "nb-1",
+        path: "/20260101120009-root009.sy",
+        hpath: "/Notes",
+        content: "Notes",
+        created: "20260101120009",
+        updated: "20260102120009",
+      },
+    ];
+    const docs = buildDocItems(singleRow);
+    expect(filterNotebookRootDocs(docs, nb)).toHaveLength(0);
+    expect(filterNotebookRootDocs(docs, nb, new Set(["20260101120009-root009"]))).toHaveLength(1);
   });
 });
