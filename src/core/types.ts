@@ -57,6 +57,7 @@ export interface DocItem {
   textStats?: TextStats;
   subFileCount: number;
   preview?: string;
+  hasContent?: boolean;
 }
 
 export interface FolderNode {
@@ -78,6 +79,8 @@ export interface FolderNode {
   totalLeafCount: number;
   latestUpdated: string;
   children: FolderNode[];
+  /** Direct non-folder documents, populated only for top-level notebook nodes. */
+  directDocs?: DocItem[];
 }
 
 export interface TagNode {
@@ -89,6 +92,7 @@ export interface TagNode {
 
 export interface NoteFolderGroup {
   folder: DocItem;
+  folderDoc?: DocItem | null;
   notes: DocItem[];
   subgroups: NoteFolderGroup[];
   totalNoteCount: number;
@@ -110,6 +114,7 @@ export type SelectionTarget =
   | { kind: "date"; dateKey: string }
   | { kind: "notebook"; notebookId: string }
   | { kind: "folder"; notebookId: string; docId: string; path: string }
+  | { kind: "doc"; notebookId: string; docId: string; path: string }
   | { kind: "tag"; tag: string };
 
 export type SortOrder =
@@ -263,6 +268,7 @@ export interface NavigatorConfig {
   showIndentGuides: boolean;
   showNoteCount: boolean;
   separateNoteCounts: boolean;
+  showNotebookDocsInTree: boolean;
   navItemHeight: number;
   /** Whether the navigation font size scales together with navItemHeight. */
   navItemHeightScaleText: boolean;
@@ -369,6 +375,7 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   showIndentGuides: false,
   showNoteCount: true,
   separateNoteCounts: true,
+  showNotebookDocsInTree: true,
   navItemHeight: 28,
   navItemHeightScaleText: true,
   navIndent: 14,

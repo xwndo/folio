@@ -2,15 +2,17 @@
   import { tick } from "svelte";
   import NoteCard from "./NoteCard.svelte";
   import NoteGroupSection from "./NoteGroupSection.svelte";
+  import DocIconGlyph from "./DocIconGlyph.svelte";
   import IconEffect from "./IconEffect.svelte";
   import {
     openAppearanceMenu,
+    openDocContextMenu,
     openFolderNodeContextMenu,
     openMoveToFolderDialog,
     openSortMenu,
     scrollChildIntoView,
   } from "../core/actions";
-  import { LIST_TOOLBAR_ICON_PATHS } from "../core/toolbarIcons";
+  import { LIST_TOOLBAR_ICON_PATHS, UNIFORM_FOLDER_ICON_STYLES } from "../core/toolbarIcons";
   import type { NavigatorStore } from "../core/store.svelte";
   import type { DragPayload } from "../core/types";
 
@@ -24,6 +26,20 @@
   let searchInputEl: HTMLInputElement | undefined = $state();
   let isRootGroupDragOver = $state(false);
   let directForceExpanded = $derived(Boolean(store.searchQuery.trim()));
+  let scopeDoc = $derived.by(() =>
+    store.selection.kind === "doc"
+      ? store.treeData.docById.get(store.selection.docId) ?? null
+      : null
+  );
+  let useUniformIcons = $derived(store.config.iconEffect !== "default");
+  let folderStyle = $derived(
+    UNIFORM_FOLDER_ICON_STYLES.find(
+      (style) => style.value === store.config.uniformFolderIconStyle
+    ) ?? UNIFORM_FOLDER_ICON_STYLES[0]
+  );
+  let docIconStrokeWidth = $derived(
+    folderStyle.mode === "stroke" ? (folderStyle.strokeWidth ?? 1.3) : 1.3
+  );
 
   $effect(() => {
     const req = store.revealPulse;
@@ -55,6 +71,8 @@
   function handleRootGroupContextMenu(event: MouseEvent) {
     if (store.currentScopeNode) {
       openFolderNodeContextMenu(store, store.currentScopeNode, event);
+    } else if (scopeDoc) {
+      openDocContextMenu(store, scopeDoc, event);
     }
   }
 
@@ -80,7 +98,7 @@
     event.preventDefault();
     isRootGroupDragOver = false;
     const scopeNode = store.currentScopeNode;
-    if (!scopeNode) return;
+    if (!scopeNode && !scopeDoc) return;
 
     let payload: DragPayload | null = store.draggingPayload;
     if (!payload) {
@@ -96,12 +114,21 @@
     store.draggingPayload = null;
     if (!payload) return;
 
-    void store.moveDocsToTarget(
-      payload,
-      scopeNode.notebookId,
-      scopeNode.path,
-      scopeNode.docId
-    );
+    if (scopeNode) {
+      void store.moveDocsToTarget(
+        payload,
+        scopeNode.notebookId,
+        scopeNode.path,
+        scopeNode.docId
+      );
+    } else if (scopeDoc) {
+      void store.moveDocsToTarget(
+        payload,
+        scopeDoc.notebookId,
+        scopeDoc.path,
+        scopeDoc.id
+      );
+    }
   }
 
   async function handleToggleSearch() {
@@ -384,7 +411,7 @@
         </button>
       </div>
     {:else if store.isGroupedView && store.groupedResult}
-      {#if store.groupedResult.directNotes.length === 0 && store.groupedResult.groups.length === 0}
+      {#if store.groupedResult.directNotes.length === 0 && !store.groupedResult.rootFolderDoc && store.groupedResult.groups.length === 0}
         <div class="nn-state-box">
           {store.searchQuery.trim()
             ? store.t("emptySearch")
@@ -393,7 +420,7 @@
               : store.t("emptyList")}
         </div>
       {:else}
-        {#if store.groupedResult.directNotes.length > 0}
+        {#if store.groupedResult.directNotes.length > 0 || store.groupedResult.rootFolderDoc}
           {@const scopeNode = store.currentScopeNode}
           <div class="nn-group-section">
             <div
@@ -422,7 +449,7 @@
               >
                 <IconEffect
                   {store}
-                  applyEffect={store.selection.kind !== "favorites"}
+                  applyEffect={store.selection.kind !== "favorites" && store.selection.kind !== "doc"}
                   isRoot={scopeNode?.kind === "notebook"}
                   size={13}
                 >
@@ -438,6 +465,18 @@
                   <svg viewBox="0 0 16 16" width="13" height="13">
                     <path fill="currentColor" d="M3 2.5A1.5 1.5 0 0 1 4.5 1h7.75A1.75 1.75 0 0 1 14 2.75v10.5A1.75 1.75 0 0 1 12.25 15H4.5A1.5 1.5 0 0 1 3 13.5v-11Zm1.5 0v11h7.75a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25H4.5ZM6 5h5v1.25H6V5Zm0 2.75h5V9H6V7.75Z" />
                   </svg>
+                {:else if scopeDoc}
+                  {#if useUniformIcons}
+                    <DocIconGlyph strokeWidth={docIconStrokeWidth} size={13} />
+                  {:else if scopeDoc.icon.type === "emoji"}
+                    <span class="nn-emoji-icon">{scopeDoc.icon.value}</span>
+                  {:else if scopeDoc.icon.type === "image"}
+                    <img class="nn-emoji-icon nn-doc-icon-img" src={scopeDoc.icon.value} alt="" />
+                  {:else}
+                    <svg viewBox="0 0 16 16" width="13" height="13">
+                      <path fill="currentColor" d="M3.5 1.5A1.5 1.5 0 0 0 2 3v10a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 14 13V5.621a1.5 1.5 0 0 0-.44-1.06l-2.121-2.122A1.5 1.5 0 0 0 10.379 2H3.5v-.5Zm0 1.5h6v2.5A1.5 1.5 0 0 0 11 7h1.5v6h-9V3Z" />
+                    </svg>
+                  {/if}
                 {:else}
                   <svg viewBox="0 0 16 16" width="13" height="13">
                     <path fill="currentColor" d="M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Z" />
@@ -446,11 +485,11 @@
                 </IconEffect>
               </span>
 
-              <span class="nn-group-title" title={scopeNode?.hpath || store.currentScopeTitle}>
-                {scopeNode?.name || store.currentScopeTitle}
+              <span class="nn-group-title" title={scopeNode?.hpath || scopeDoc?.hpath || store.currentScopeTitle}>
+                {scopeNode?.name || scopeDoc?.title || store.currentScopeTitle}
               </span>
 
-              <span class="nn-group-count">{store.groupedResult.directNotes.length}</span>
+              <span class="nn-group-count">{store.groupedResult.directNotes.length + (store.groupedResult.rootFolderDoc ? 1 : 0)}</span>
 
               {#if scopeNode?.kind === "folder" && scopeNode.docId}
                 <span class="nn-group-actions">
@@ -485,6 +524,9 @@
 
             {#if !isDirectGroupCollapsed}
               <div class="nn-group-body">
+                {#if store.groupedResult.rootFolderDoc}
+                  <NoteCard {store} doc={store.groupedResult.rootFolderDoc} isFolderDoc={true} />
+                {/if}
                 {#each store.groupedResult.directNotes as doc (doc.id)}
                   <NoteCard {store} {doc} />
                 {/each}
@@ -497,7 +539,7 @@
         {/each}
       {/if}
     {:else if store.isDateGroupedView}
-      {#if store.dateGroups.length === 0}
+      {#if store.dateGroups.length === 0 && !store.filteredResult.folderDoc}
         <div class="nn-state-box">
           {store.searchQuery.trim()
             ? store.t("emptySearch")
@@ -506,6 +548,9 @@
               : store.t("emptyList")}
         </div>
       {:else}
+        {#if store.filteredResult.folderDoc}
+          <NoteCard {store} doc={store.filteredResult.folderDoc} isFolderDoc={true} />
+        {/if}
         {#each store.dateGroups as dGroup (dGroup.key)}
           <div class="nn-date-group">
             <div
@@ -521,7 +566,7 @@
           </div>
         {/each}
       {/if}
-    {:else if store.filteredResult.notes.length === 0}
+    {:else if store.filteredResult.notes.length === 0 && !store.filteredResult.folderDoc}
       <div class="nn-state-box">
         {store.searchQuery.trim()
           ? store.t("emptySearch")
@@ -530,6 +575,9 @@
             : store.t("emptyList")}
       </div>
     {:else}
+      {#if store.filteredResult.folderDoc}
+        <NoteCard {store} doc={store.filteredResult.folderDoc} isFolderDoc={true} />
+      {/if}
       {#each store.filteredResult.notes as doc (doc.id)}
         <NoteCard {store} {doc} />
       {/each}

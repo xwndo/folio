@@ -95,3 +95,19 @@ it("diffs only changed settings keys for confirm/cancel commits", () => {
     forcedDocIds: ["20260101120000-abc1234"],
   });
 });
+
+it("defaults showNotebookDocsInTree to true and persists changes across devices", async () => {
+  expect(DEFAULT_CONFIG.showNotebookDocsInTree).toBe(true);
+  const { device, disk } = workspace();
+  const pc = device("pc"), phone = device("phone");
+  pc.queue.stage({ showNotebookDocsInTree: false });
+  await pc.queue.sync();
+  await phone.queue.sync();
+  expect(phone.current().showNotebookDocsInTree).toBe(false);
+  expect(parseSettings(disk()).showNotebookDocsInTree).toBe(false);
+  const after = structuredClone(DEFAULT_CONFIG);
+  after.showNotebookDocsInTree = false;
+  expect(diffConfigChanges(DEFAULT_CONFIG, after)).toEqual({
+    showNotebookDocsInTree: false,
+  });
+});

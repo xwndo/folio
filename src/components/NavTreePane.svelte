@@ -29,9 +29,12 @@
     const req = store.revealPulse;
     if (!req || !navScrollEl) return;
     void tick().then(() => {
-      const activeTreeRow = navScrollEl?.querySelector(
-        ".nn-tree-branch .nn-tree-row.is-selected"
-      ) as HTMLElement | null;
+      const activeTreeRow = (navScrollEl?.querySelector(
+        ".nn-tree-branch .nn-tree-doc-row.is-selected"
+      ) ??
+        navScrollEl?.querySelector(
+          ".nn-tree-branch .nn-tree-row.is-selected"
+        )) as HTMLElement | null;
       scrollChildIntoView(navScrollEl, activeTreeRow, {
         onlyIfOutOfView: true,
         behavior: "auto",
@@ -306,7 +309,7 @@
             {#each store.favoriteItems as fav (fav.id)}
               <div
                 class="nn-tree-row nn-favorite-subrow"
-                class:is-selected={(fav.kind === "notebook" && store.selection.kind === "notebook" && store.selection.notebookId === fav.node.notebookId) || (fav.kind === "folder" && store.selection.kind === "folder" && store.selection.docId === fav.node.docId) || (fav.kind === "doc" && store.activeDocId === fav.doc.id)}
+                class:is-selected={(fav.kind === "notebook" && store.selection.kind === "notebook" && store.selection.notebookId === fav.node.notebookId) || (fav.kind === "folder" && store.selection.kind === "folder" && store.selection.docId === fav.node.docId) || (fav.kind === "doc" && store.selection.kind === "doc" && store.selection.docId === fav.doc.id)}
                 role="button"
                 tabindex="0"
                 onclick={() => {
@@ -322,6 +325,12 @@
                       path: fav.node.path,
                     });
                   } else if (fav.kind === "doc") {
+                    store.selectTarget({
+                      kind: "doc",
+                      notebookId: fav.doc.notebookId,
+                      docId: fav.doc.id,
+                      path: fav.doc.path,
+                    });
                     store.openDoc(fav.doc.id, false);
                   }
                 }}
@@ -344,6 +353,12 @@
                       path: fav.node.path,
                     });
                   } else if (fav.kind === "doc") {
+                    store.selectTarget({
+                      kind: "doc",
+                      notebookId: fav.doc.notebookId,
+                      docId: fav.doc.id,
+                      path: fav.doc.path,
+                    });
                     store.openDoc(fav.doc.id, false);
                   }
                 }}

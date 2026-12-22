@@ -208,9 +208,12 @@
 
   {#if !isCollapsed}
     <div class="nn-group-body" class:nn-group-nested={depth > 0}>
-      {#if group.notes.length === 0 && group.subgroups.length === 0}
+      {#if !group.folderDoc && group.notes.length === 0 && group.subgroups.length === 0}
         <div class="nn-group-empty">{store.t("emptySubfolder")}</div>
       {:else}
+        {#if group.folderDoc}
+          <NoteCard {store} doc={group.folderDoc} isFolderDoc={true} />
+        {/if}
         {#each group.notes as doc (doc.id)}
           <NoteCard {store} {doc} />
         {/each}

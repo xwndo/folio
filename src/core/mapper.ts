@@ -196,6 +196,7 @@ export function buildDocItems(
     imageMap?: Map<string, string>;
     taskMap?: Map<string, TaskProgress>;
     textStatsMap?: Map<string, TextStats>;
+    hasContentMap?: Map<string, boolean>;
     previewFlagsKey?: string;
   }
 ): DocItem[] {
@@ -224,6 +225,15 @@ export function buildDocItems(
     const previewKey = `${cacheKey}:${previewFlags}`;
     const titleImgUrl = extractTitleImgUrl(row.ial) ?? undefined;
     const featureImageUrl = titleImgUrl || meta?.imageMap?.get(cacheKey);
+    const cachedHasContent = meta?.hasContentMap?.get(cacheKey);
+    const textStats = meta?.textStatsMap?.get(cacheKey);
+    const preview = meta?.previewMap?.get(previewKey);
+    const hasContent =
+      cachedHasContent !== undefined
+        ? cachedHasContent
+        : (textStats && textStats.chars > 0) || Boolean(preview)
+          ? true
+          : undefined;
 
     return {
       id: row.id,
@@ -244,9 +254,10 @@ export function buildDocItems(
       titleImgUrl,
       featureImageUrl,
       taskProgress: meta?.taskMap?.get(cacheKey),
-      textStats: meta?.textStatsMap?.get(cacheKey),
+      textStats,
       subFileCount: directChildCounts.get(row.id) ?? 0,
-      preview: meta?.previewMap?.get(previewKey),
+      preview,
+      hasContent,
     };
   });
 }
@@ -456,6 +467,11 @@ export function buildHybridTree(
         latestUpdated = docLatest;
       }
     }
+    const notebookDirectDocs = directDocs.filter((doc) => {
+      if (isDocFolder(doc, forcedDocIds)) return false;
+      if (!showHiddenItems && hiddenNodeIds?.has(doc.id)) return false;
+      return true;
+    });
     const node: FolderNode = {
       kind: "notebook",
       nodeId: `nb:${nb.id}`,
@@ -471,6 +487,7 @@ export function buildHybridTree(
       totalLeafCount: getTotalLeafCount(`nb:${nb.id}`),
       latestUpdated,
       children: buildChildFolderNodes(`nb:${nb.id}`),
+      directDocs: notebookDirectDocs,
     };
     folderNodeById.set(node.nodeId, node);
     return node;
@@ -481,6 +498,64 @@ export function buildHybridTree(
   }
 
   return { notebookNodes, docById, folderNodeById };
+}
+
+export type NotebookTreeEntry =
+  | { kind: "folder"; node: FolderNode }
+  | { kind: "doc"; doc: DocItem };
+
+export function getNotebookTreeEntries(
+  node: FolderNode,
+  navSortBy: NavSortOrder,
+  showDirectDocs: boolean
+): NotebookTreeEntry[] {
+  if (!showDirectDocs || node.kind !== "notebook" || !node.directDocs?.length) {
+    return node.children.map((child) => ({ kind: "folder", node: child }));
+  }
+
+  const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+  const entries: NotebookTreeEntry[] = [
+    ...node.children.map((child): NotebookTreeEntry => ({ kind: "folder", node: child })),
+    ...node.directDocs.map((doc): NotebookTreeEntry => ({ kind: "doc", doc })),
+  ];
+
+  const getId = (entry: NotebookTreeEntry) =>
+    entry.kind === "folder" ? entry.node.docId ?? "" : entry.doc.id;
+  const getName = (entry: NotebookTreeEntry) =>
+    entry.kind === "folder" ? entry.node.name : entry.doc.title;
+  const getUpdated = (entry: NotebookTreeEntry) =>
+    entry.kind === "folder" ? entry.node.latestUpdated : entry.doc.updated;
+  const getCount = (entry: NotebookTreeEntry) =>
+    entry.kind === "folder" ? entry.node.totalNoteCount : entry.doc.subFileCount;
+
+  entries.sort((a, b) => {
+    const aName = getName(a);
+    const bName = getName(b);
+    switch (navSortBy) {
+      case "name-desc":
+        return collator.compare(bName, aName);
+      case "updated-desc": {
+        const cmp = getUpdated(b).localeCompare(getUpdated(a));
+        return cmp !== 0 ? cmp : collator.compare(aName, bName);
+      }
+      case "count-desc": {
+        const cmp = getCount(b) - getCount(a);
+        return cmp !== 0 ? cmp : collator.compare(aName, bName);
+      }
+      case "name-asc":
+        return collator.compare(aName, bName);
+      case "custom": {
+        const ao = customOrderMap[getId(a)];
+        const bo = customOrderMap[getId(b)];
+        if (ao !== undefined && bo !== undefined) return ao - bo;
+        if (ao !== undefined) return -1;
+        if (bo !== undefined) return 1;
+        return collator.compare(aName, bName);
+      }
+    }
+  });
+
+  return entries;
 }
 
 export function buildTagTree(docs: DocItem[]): TagNode[] {
@@ -599,8 +674,9 @@ export function getNotesForSelection(
     sortBy: SortOrder;
     favoriteIds?: Set<string>;
   }
-): { notes: DocItem[]; folderNote: DocItem | null } {
+): { notes: DocItem[]; folderNote: DocItem | null; folderDoc: DocItem | null } {
   let folderNote: DocItem | null = null;
+  let selectedDoc: DocItem | null = null;
   let scoped: DocItem[] = [];
 
   switch (selection.kind) {
@@ -656,6 +732,16 @@ export function getNotesForSelection(
         return doc.parentDocId === selection.docId;
       });
       break;
+    case "doc":
+      selectedDoc = docs.find((doc) => doc.id === selection.docId) ?? null;
+      scoped = docs.filter((doc) => {
+        if (doc.notebookId !== selection.notebookId) return false;
+        if (options.includeSubdocs) {
+          return doc.ancestorIds.includes(selection.docId);
+        }
+        return doc.parentDocId === selection.docId;
+      });
+      break;
     case "tag":
       scoped = docs.filter((doc) =>
         doc.tags.some((t) => t === selection.tag || t.startsWith(`${selection.tag}/`))
@@ -677,8 +763,19 @@ export function getNotesForSelection(
   const pinFirst = selection.kind !== "recent";
   const effectiveSort: SortOrder = selection.kind === "recent" ? "updated-desc" : options.sortBy;
   const sorted = [...scoped].sort((a, b) => compareDocs(a, b, effectiveSort, pinFirst));
+  const finalNotes =
+    selection.kind === "doc" && selectedDoc && matchesDocSearch(selectedDoc, query)
+      ? [selectedDoc, ...sorted.filter((d) => d.id !== selectedDoc!.id)]
+      : sorted;
+  const folderDoc =
+    selection.kind === "folder" &&
+    folderNote &&
+    folderNote.hasContent &&
+    matchesDocSearch(folderNote, query)
+      ? folderNote
+      : null;
 
-  return { notes: sorted, folderNote };
+  return { notes: finalNotes, folderNote, folderDoc };
 }
 
 function matchesDocSearch(doc: DocItem, query: string): boolean {
@@ -707,6 +804,7 @@ export function getGroupedNotesForSelection(
   directNotes: DocItem[];
   groups: NoteFolderGroup[];
   folderNote: DocItem | null;
+  rootFolderDoc: DocItem | null;
   totalCount: number;
 } {
   if (
@@ -714,9 +812,10 @@ export function getGroupedNotesForSelection(
     selection.kind !== "workspace" &&
     selection.kind !== "favorites" &&
     selection.kind !== "notebook" &&
-    selection.kind !== "folder"
+    selection.kind !== "folder" &&
+    selection.kind !== "doc"
   ) {
-    return { directNotes: [], groups: [], folderNote: null, totalCount: 0 };
+    return { directNotes: [], groups: [], folderNote: null, rootFolderDoc: null, totalCount: 0 };
   }
 
   const query = options.searchQuery.trim().toLowerCase();
@@ -770,8 +869,10 @@ export function getGroupedNotesForSelection(
       leafDocs.sort((a, b) => compareDocs(a, b, options.sortBy, true));
       subfolderDocs.sort(compareFolders);
 
+      const folderDocEntry =
+        folderDoc.hasContent && matchesDocSearch(folderDoc, query) ? folderDoc : null;
       const subgroups: NoteFolderGroup[] = [];
-      let totalNoteCount = leafDocs.length;
+      let totalNoteCount = leafDocs.length + (folderDocEntry ? 1 : 0);
 
       for (const subDoc of subfolderDocs) {
         const subGroup = buildGroup(subDoc);
@@ -787,6 +888,7 @@ export function getGroupedNotesForSelection(
 
       return {
         folder: folderDoc,
+        folderDoc: folderDocEntry,
         notes: leafDocs,
         subgroups,
         totalNoteCount,
@@ -910,6 +1012,7 @@ export function getGroupedNotesForSelection(
       directNotes: [],
       groups: notebookGroups.map((entry) => entry.group),
       folderNote: null,
+      rootFolderDoc: null,
       totalCount,
     };
   }
@@ -917,7 +1020,7 @@ export function getGroupedNotesForSelection(
   if (selection.kind === "favorites") {
     const favOrder = Array.from(new Set(options.favoriteIds ?? []));
     if (favOrder.length === 0) {
-      return { directNotes: [], groups: [], folderNote: null, totalCount: 0 };
+      return { directNotes: [], groups: [], folderNote: null, rootFolderDoc: null, totalCount: 0 };
     }
 
     const showHidden = options.showHiddenItems ?? true;
@@ -987,16 +1090,20 @@ export function getGroupedNotesForSelection(
         seenGroupIds.add(doc.id);
 
         const folderRes = buildNotebookGrouped(doc.notebookId, doc.id);
-        if (query && folderRes.totalCount === 0 && !doc.title.toLowerCase().includes(query)) {
+        const favFolderDoc =
+          doc.hasContent && matchesDocSearch(doc, query) ? doc : null;
+        const groupTotal = folderRes.totalCount + (favFolderDoc ? 1 : 0);
+        if (query && groupTotal === 0 && !doc.title.toLowerCase().includes(query)) {
           continue;
         }
         groups.push({
           folder: doc,
+          folderDoc: favFolderDoc,
           notes: folderRes.directNotes,
           subgroups: folderRes.groups,
-          totalNoteCount: folderRes.totalCount,
+          totalNoteCount: groupTotal,
         });
-        totalCount += folderRes.totalCount;
+        totalCount += groupTotal;
       } else if (!seenDirectIds.has(doc.id) && matchesDocSearch(doc, query)) {
         seenDirectIds.add(doc.id);
         directNotes.push(doc);
@@ -1006,7 +1113,28 @@ export function getGroupedNotesForSelection(
     directNotes.sort((a, b) => compareDocs(a, b, options.sortBy, true));
     totalCount += directNotes.length;
 
-    return { directNotes, groups, folderNote: null, totalCount };
+    return { directNotes, groups, folderNote: null, rootFolderDoc: null, totalCount };
+  }
+
+  if (selection.kind === "doc") {
+    const selectedDoc = docs.find((doc) => doc.id === selection.docId) ?? null;
+    const {
+      directNotes: subDirectNotes,
+      groups,
+      totalCount: subTotalCount,
+    } = buildNotebookGrouped(selection.notebookId, selection.docId);
+    const selfMatched =
+      selectedDoc && matchesDocSearch(selectedDoc, query) ? selectedDoc : null;
+    const directNotes = selfMatched
+      ? [selfMatched, ...subDirectNotes.filter((d) => d.id !== selfMatched.id)]
+      : subDirectNotes;
+    return {
+      directNotes,
+      groups,
+      folderNote: null,
+      rootFolderDoc: null,
+      totalCount: subTotalCount + (selfMatched ? 1 : 0),
+    };
   }
 
   const notebookId = selection.notebookId;
@@ -1017,7 +1145,17 @@ export function getGroupedNotesForSelection(
       : null;
 
   const { directNotes, groups, totalCount } = buildNotebookGrouped(notebookId, rootParentId);
-  return { directNotes, groups, folderNote, totalCount };
+  const rootFolderDoc =
+    folderNote && folderNote.hasContent && matchesDocSearch(folderNote, query)
+      ? folderNote
+      : null;
+  return {
+    directNotes,
+    groups,
+    folderNote,
+    rootFolderDoc,
+    totalCount: totalCount + (rootFolderDoc ? 1 : 0),
+  };
 }
 
 export function flattenVisibleGroupedNotes(
@@ -1025,15 +1163,23 @@ export function flattenVisibleGroupedNotes(
   groups: NoteFolderGroup[],
   collapsedGroupIds: Set<string>,
   forceExpandAll = false,
-  directGroupId?: string
+  directGroupId?: string,
+  rootFolderDoc?: DocItem | null
 ): DocItem[] {
   const includeDirect =
     forceExpandAll || !directGroupId || !collapsedGroupIds.has(directGroupId);
-  const result: DocItem[] = includeDirect ? [...directNotes] : [];
+  const result: DocItem[] = [];
+  if (includeDirect) {
+    if (rootFolderDoc) result.push(rootFolderDoc);
+    result.push(...directNotes);
+  }
 
   function visit(group: NoteFolderGroup) {
     if (!forceExpandAll && collapsedGroupIds.has(group.folder.id)) {
       return;
+    }
+    if (group.folderDoc) {
+      result.push(group.folderDoc);
     }
     result.push(...group.notes);
     for (const sub of group.subgroups) {

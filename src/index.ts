@@ -35,7 +35,9 @@ export default class FolioPlugin extends Plugin {
   private settingsInstance: Record<string, unknown> | null = null;
   private hotReloadTimer: number | null = null;
 
-  private handleWsMain = (event: CustomEvent<{ cmd: string; data?: { ids?: string[] } }>) => {
+  private handleWsMain = (
+    event: CustomEvent<{ cmd: string; data?: { ids?: string[]; rootID?: string } }>
+  ) => {
     const cmd = event.detail?.cmd;
     if (!cmd) return;
     if (cmd === "syncMergeResult" || cmd === "syncFinish") void this.store.syncSettings();
@@ -49,6 +51,16 @@ export default class FolioPlugin extends Plugin {
     }
 
     if (RELEVANT_WS_CMDS.has(cmd)) {
+      if (cmd === "transactions" || cmd === "savedoc" || cmd === "databaseIndexCommit") {
+        const rootID =
+          event.detail?.data &&
+          typeof event.detail.data === "object" &&
+          "rootID" in event.detail.data &&
+          typeof event.detail.data.rootID === "string"
+            ? event.detail.data.rootID
+            : undefined;
+        this.store.markDocMetaDirty(rootID);
+      }
       const delay =
         cmd === "databaseIndexCommit"
           ? 120

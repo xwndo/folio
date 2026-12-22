@@ -855,6 +855,19 @@
               onchange={() => store.toggleViewOption("separateNoteCounts")}
             />
           </div>
+
+          <div class="nn-setting-row">
+            <div class="nn-setting-info">
+              <div class="nn-setting-title">{store.t("settingShowNotebookDocsInTree")}</div>
+              <div class="nn-setting-desc">{store.t("settingShowNotebookDocsInTreeDesc")}</div>
+            </div>
+            <input
+              type="checkbox"
+              class="b3-switch"
+              checked={store.config.showNotebookDocsInTree}
+              onchange={() => store.toggleViewOption("showNotebookDocsInTree")}
+            />
+          </div>
         </div>
       </div>
 

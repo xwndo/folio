@@ -1,6 +1,6 @@
 # Folio（书页）插件交接文档
 
-**当前版本**：`0.4.13`  
+**当前版本**：`0.4.14`  
 **最低思源版本**：`3.0.0`  
 **插件 ID / 仓库名**：`folio`  
 **Git 仓库**：`git@github.com:xwndo/folio.git`  
@@ -54,7 +54,7 @@ folio/
     │   └── SettingsModal.svelte     # 六分页分组化设置界面（常规 / 外观 / 导航栏 / 列表栏 / 日历与工具 / 关于；底部确定/取消操作栏、文件夹强制指定为文档配置与记录管理）
     └── tests/
         ├── mapper.test.ts           # mapper 纯函数单元测试
-        └── settings.test.ts         # SettingsQueue 同步队列、diffConfigChanges 与转义单元测试（共 92 条单测）
+        └── settings.test.ts         # SettingsQueue 同步队列、diffConfigChanges 与转义单元测试（共 99 条单测）
 ```
 
 ---
@@ -91,6 +91,10 @@ folio/
 10. **设置页草稿编辑与确认/取消回滚**：
    - 打开设置弹窗时 `beginSettingsEdit()` 拍摄配置深拷贝快照并暂停 `syncSettings()`；编辑期间修改仅实时预览不写盘，防止窗口聚焦或同步回调覆盖草稿。
    - 点击「确定」时 `commitSettingsEdit()` 通过 `diffConfigChanges` 仅提交实际变更字段并持久化；点击「取消」或直接关闭弹窗（右上角关闭按钮、Esc、遮罩）时 `cancelSettingsEdit()` 自动回滚。
+11. **思源 `/api/query/sql` 默认 `LIMIT 64` 截断与目录正文检测**：
+   - 思源 `/api/query/sql` 在语句缺少显式 `LIMIT` 时会按工作区配置 `search.limit`（默认 `64`）截断结果。对 `fetchDocMetaBatchViaSql` 中所有 `GROUP BY root_id` 聚合查询（`hasContent`、`textStats`、`task`）必须显式附带 `LIMIT ${batch.length}` / `LIMIT ${chunk.length}`，且 `ensureVisibleMeta()` 需按未缓存项凑批，避免目录数或列表文档数超过上限时被误缓存为无正文或零字数。
+   - Windows 环境下运行 `vitest` 5.1.2 时须使用大写盘符路径（如 `D:\weproj\siyuan-plugins\folio`），避免因 `d:` 与 `D:` 路径大小写不一致加载双份 Vitest 上下文导致测试套件初始化失败。
+   - `copyCachedMetaForUpdated` 仅限存在待合并自定义属性覆盖（如置顶、改色）的文档使用；普通正文编辑或清空文档时必须让旧时间戳缓存自然失效，并在 `transactions` / `savedoc` / `databaseIndexCommit` 后通过 `markDocMetaDirty` + `invalidateDocMeta` 精准重查，避免旧的 `hasContent` 与字数滞留。
 
 ---
 
@@ -112,7 +116,7 @@ npm run link -- --target "你的思源工作空间路径"    # 本地目录软�
 **已完成项**：
 1. **`plugin.json` 作者与仓库信息**：`"author"` 已设为 `"xwndo"`，`"url"` 已指向 `https://github.com/xwndo/folio`。
 2. **图标与预览图资源**：`icon.png`（设计稿）与 `preview.png` 已就绪，`vite.config.ts` 已配置 `viteStaticCopy` 拷贝两者及三份 `README*.md`。
-3. **Git 仓库与自动发布流程**：`folio/` 已作为独立仓库推送至 `git@github.com:xwndo/folio.git`，`.github/workflows/release.yml` 已支持推送 `v*` Tag 自动校验、测试、打包并发布（当前已至 `v0.4.13`）。
+3. **Git 仓库与自动发布流程**：`folio/` 已作为独立仓库推送至 `git@github.com:xwndo/folio.git`，`.github/workflows/release.yml` 已支持推送 `v*` Tag 自动校验、测试、打包并发布（当前已至 `v0.4.14`）。
 
 **每次发版核对清单**：
 1. 同步更新 `package.json`、`package-lock.json`、`plugin.json`、`RELEASE_NOTES.md`、`README*.md` 版本徽章与本文档顶部版本号。
@@ -130,6 +134,14 @@ npm run link -- --target "你的思源工作空间路径"    # 本地目录软�
 ---
 
 ## 六、最近交接记录
+
+### v0.4.14（2026-12-22）
+- **目录文档列表展示**：在 `fetchDocMetaBatchViaSql` 中新增分批（200 条/批）非空块检测并在 `NavigatorStore` 接入 `hasContentCache`；当目录自身文档包含正文数据时，在多级分组、日期分组与平铺视图的列表顶部展示该目录自身并带有「目录文档」前缀徽标。
+- **主目录直属文档树显示**：新增 `showNotebookDocsInTree` 设置（默认开启，位于「导航栏配置 → 目录树显示」），仅在顶层笔记本（父目录）展开时以文档图标样式渲染其直属文档（支持右键菜单、同级拖拽排序与全部折叠联动），下级子目录保持仅展示子文件夹不变。
+- **独立文档选中作用域**：在 `SelectionTarget` 新增 `{ kind: "doc" }` 作用域，修复目录树及收藏夹中切换文件夹后文档高亮不消失的双高亮问题；选中文档时右侧列表栏仅展示该文档自身及其子文档（含多级子分组与搜索过滤）。
+- **SQL 截断与元数据加载修复**：为 `task`、`textStats`、`hasContent` 三条 `GROUP BY root_id` 查询补齐显式 `LIMIT`，并优化 `ensureVisibleMeta()` 跳过已缓存条目凑批，修复超过 64 个目录或 120 篇文档时漏检正文与字数统计的问题。
+- **正文变更与手动刷新元数据实时失效**：限制 `performSingleRefresh` 中的 `copyCachedMetaForUpdated` 仅对存在待合并自定义属性覆盖的文档生效，新增 `markDocMetaDirty` / `invalidateDocMeta` 在 `transactions` / `savedoc` / `databaseIndexCommit` 后精准刷新当前编辑文档缓存，并在手动刷新时全量重查元数据，解决清空文档正文后「目录文档」与旧字数不消失的问题。
+- **验证基线**：`npm run check` 0 errors / 0 warnings；`npm run test` 2 个测试文件共 99 条全部通过；`npm run package` 构建并生成 `package.zip` 通过。
 
 ### v0.4.13（2026-12-22）
 - **目录与交接文档整理**：删除工作区残留 `.workbuddy/`、废弃占位图标脚本 `folio/scripts/generate-icon.mjs` 与旧本地包 `folio/package.zip`；补全 `HANDOFF.md` 与根目录 `README.md` / `.gitignore`。

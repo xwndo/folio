@@ -28,6 +28,7 @@ import {
   getDocClickModifier,
   getGroupedNotesForSelection,
   getNavFontSize,
+  getNotebookTreeEntries,
   getNotesForSelection,
   getWorkspaceName,
   groupNotesByDate,
@@ -1794,5 +1795,359 @@ describe("forcedDocIds (treat folders as regular documents)", () => {
     const docs = buildDocItems(singleRow);
     expect(filterNotebookRootDocs(docs, nb)).toHaveLength(0);
     expect(filterNotebookRootDocs(docs, nb, new Set(["20260101120009-root009"]))).toHaveLength(1);
+  });
+});
+
+describe("notebook direct docs in tree", () => {
+  const nb: SiyuanNotebook[] = [
+    { id: "nb-1", name: "Notes", icon: "", sort: 0, closed: false },
+  ];
+  const rows: RawDocRow[] = [
+    {
+      id: "20260101120000-folder1",
+      box: "nb-1",
+      path: "/20260101120000-folder1.sy",
+      hpath: "/Folder",
+      content: "Folder",
+      created: "20260101120000",
+      updated: "20260102120000",
+    },
+    {
+      id: "20260101120001-child01",
+      box: "nb-1",
+      path: "/20260101120000-folder1/20260101120001-child01.sy",
+      hpath: "/Folder/Child",
+      content: "Child",
+      created: "20260101120001",
+      updated: "20260102120001",
+    },
+    {
+      id: "20260101120002-rootdoc",
+      box: "nb-1",
+      path: "/20260101120002-rootdoc.sy",
+      hpath: "/Alpha Doc",
+      content: "Alpha Doc",
+      created: "20260101120002",
+      updated: "20260102120002",
+    },
+  ];
+
+  it("populates directDocs only on notebooks and includes forcedDocIds docs", () => {
+    const docs = buildDocItems(rows);
+    const tree = buildHybridTree(nb, docs, "custom");
+    const nbNode = tree.notebookNodes[0];
+    expect(nbNode.directDocs?.map((d) => d.id)).toEqual(["20260101120002-rootdoc"]);
+    expect(nbNode.children[0].directDocs).toBeUndefined();
+
+    const forcedTree = buildHybridTree(
+      nb,
+      docs,
+      "custom",
+      undefined,
+      true,
+      new Set(["20260101120000-folder1"])
+    );
+    expect(forcedTree.notebookNodes[0].children).toHaveLength(0);
+    expect(forcedTree.notebookNodes[0].directDocs?.map((d) => d.id).sort()).toEqual([
+      "20260101120000-folder1",
+      "20260101120002-rootdoc",
+    ]);
+  });
+
+  it("returns sorted combined entries for notebooks only when enabled", () => {
+    const docs = buildDocItems(rows);
+    const tree = buildHybridTree(nb, docs, "name-asc");
+    const nbNode = tree.notebookNodes[0];
+    const folderNode = nbNode.children[0];
+
+    setCustomDocOrder({});
+    expect(
+      getNotebookTreeEntries(nbNode, "name-asc", true).map((e) =>
+        e.kind === "folder" ? `f:${e.node.name}` : `d:${e.doc.title}`
+      )
+    ).toEqual(["d:Alpha Doc", "f:Folder"]);
+
+    expect(
+      getNotebookTreeEntries(nbNode, "name-asc", false).map((e) =>
+        e.kind === "folder" ? `f:${e.node.name}` : `d:${e.doc.title}`
+      )
+    ).toEqual(["f:Folder"]);
+
+    expect(getNotebookTreeEntries(folderNode, "name-asc", true)).toEqual([]);
+  });
+});
+
+describe("folderDoc entries", () => {
+  const nb: SiyuanNotebook[] = [
+    { id: "nb-1", name: "Notes", icon: "", sort: 0, closed: false },
+  ];
+  const rows: RawDocRow[] = [
+    {
+      id: "20260101120000-folder1",
+      box: "nb-1",
+      path: "/20260101120000-folder1.sy",
+      hpath: "/FolderWithBody",
+      content: "FolderWithBody",
+      created: "20260101120000",
+      updated: "20260102120000",
+    },
+    {
+      id: "20260101120001-child01",
+      box: "nb-1",
+      path: "/20260101120000-folder1/20260101120001-child01.sy",
+      hpath: "/FolderWithBody/Child",
+      content: "Child",
+      created: "20260101120001",
+      updated: "20260102120001",
+    },
+    {
+      id: "20260101120002-folder2",
+      box: "nb-1",
+      path: "/20260101120002-folder2.sy",
+      hpath: "/EmptyFolder",
+      content: "EmptyFolder",
+      created: "20260101120002",
+      updated: "20260102120002",
+    },
+    {
+      id: "20260101120003-child02",
+      box: "nb-1",
+      path: "/20260101120002-folder2/20260101120003-child02.sy",
+      hpath: "/EmptyFolder/Child2",
+      content: "Child2",
+      created: "20260101120003",
+      updated: "20260102120003",
+    },
+  ];
+
+  it("includes folderDoc only when hasContent is true and matches search", () => {
+    const hasContentMap = new Map<string, boolean>([
+      ["20260101120000-folder1:20260102120000", true],
+      ["20260101120002-folder2:20260102120002", false],
+    ]);
+    const docs = buildDocItems(rows, { hasContentMap });
+
+    const nbGrouped = getGroupedNotesForSelection(
+      docs,
+      { kind: "notebook", notebookId: "nb-1" },
+      { searchQuery: "", sortBy: "title-asc", notebooks: nb, navSortBy: "name-asc" }
+    );
+    const withBody = nbGrouped.groups.find((g) => g.folder.id === "20260101120000-folder1")!;
+    const empty = nbGrouped.groups.find((g) => g.folder.id === "20260101120002-folder2")!;
+    expect(withBody.folderDoc?.id).toBe("20260101120000-folder1");
+    expect(withBody.totalNoteCount).toBe(2);
+    expect(empty.folderDoc).toBeNull();
+    expect(empty.totalNoteCount).toBe(1);
+    expect(nbGrouped.totalCount).toBe(3);
+
+    const flatOrder = flattenVisibleGroupedNotes(
+      nbGrouped.directNotes,
+      nbGrouped.groups,
+      new Set(),
+      false,
+      "root:nb:nb-1",
+      nbGrouped.rootFolderDoc
+    );
+    expect(flatOrder.map((d) => d.id)).toEqual([
+      "20260101120003-child02",
+      "20260101120000-folder1",
+      "20260101120001-child01",
+    ]);
+
+    const folderGrouped = getGroupedNotesForSelection(
+      docs,
+      {
+        kind: "folder",
+        notebookId: "nb-1",
+        docId: "20260101120000-folder1",
+        path: "/20260101120000-folder1.sy",
+      },
+      { searchQuery: "", sortBy: "title-asc", notebooks: nb }
+    );
+    expect(folderGrouped.rootFolderDoc?.id).toBe("20260101120000-folder1");
+    expect(folderGrouped.totalCount).toBe(2);
+
+    const flatSelected = getNotesForSelection(
+      docs,
+      {
+        kind: "folder",
+        notebookId: "nb-1",
+        docId: "20260101120000-folder1",
+        path: "/20260101120000-folder1.sy",
+      },
+      { includeSubdocs: false, searchQuery: "", sortBy: "title-asc" }
+    );
+    expect(flatSelected.folderDoc?.id).toBe("20260101120000-folder1");
+
+    const filteredOut = getNotesForSelection(
+      docs,
+      {
+        kind: "folder",
+        notebookId: "nb-1",
+        docId: "20260101120000-folder1",
+        path: "/20260101120000-folder1.sy",
+      },
+      { includeSubdocs: false, searchQuery: "Child", sortBy: "title-asc" }
+    );
+    expect(filteredOut.folderDoc).toBeNull();
+  });
+});
+
+describe("doc selection scope", () => {
+  const nb: SiyuanNotebook[] = [
+    { id: "nb-1", name: "Notes", icon: "", sort: 0, closed: false },
+  ];
+  const rows: RawDocRow[] = [
+    {
+      id: "20260101120000-leaf001",
+      box: "nb-1",
+      path: "/20260101120000-leaf001.sy",
+      hpath: "/Solo Note",
+      content: "Solo Note",
+      created: "20260101120000",
+      updated: "20260102120000",
+    },
+    {
+      id: "20260101120001-parent1",
+      box: "nb-1",
+      path: "/20260101120001-parent1.sy",
+      hpath: "/Forced Parent",
+      content: "Forced Parent",
+      created: "20260101120001",
+      updated: "20260102120001",
+    },
+    {
+      id: "20260101120002-subleaf",
+      box: "nb-1",
+      path: "/20260101120001-parent1/20260101120002-subleaf.sy",
+      hpath: "/Forced Parent/Sub Leaf",
+      content: "Sub Leaf",
+      created: "20260101120002",
+      updated: "20260102120002",
+    },
+    {
+      id: "20260101120003-subfold",
+      box: "nb-1",
+      path: "/20260101120001-parent1/20260101120003-subfold.sy",
+      hpath: "/Forced Parent/Sub Folder",
+      content: "Sub Folder",
+      created: "20260101120003",
+      updated: "20260102120003",
+    },
+    {
+      id: "20260101120004-grandch",
+      box: "nb-1",
+      path: "/20260101120001-parent1/20260101120003-subfold/20260101120004-grandch.sy",
+      hpath: "/Forced Parent/Sub Folder/Grandchild",
+      content: "Grandchild",
+      created: "20260101120004",
+      updated: "20260102120004",
+    },
+  ];
+
+  it("shows only the selected leaf doc in grouped and flat views", () => {
+    const docs = buildDocItems(rows);
+    const sel = {
+      kind: "doc" as const,
+      notebookId: "nb-1",
+      docId: "20260101120000-leaf001",
+      path: "/20260101120000-leaf001.sy",
+    };
+
+    const grouped = getGroupedNotesForSelection(docs, sel, {
+      searchQuery: "",
+      sortBy: "title-asc",
+      notebooks: nb,
+    });
+    expect(grouped.directNotes.map((d) => d.id)).toEqual(["20260101120000-leaf001"]);
+    expect(grouped.groups).toHaveLength(0);
+    expect(grouped.folderNote).toBeNull();
+    expect(grouped.rootFolderDoc).toBeNull();
+    expect(grouped.totalCount).toBe(1);
+
+    const flat = getNotesForSelection(docs, sel, {
+      includeSubdocs: false,
+      searchQuery: "",
+      sortBy: "title-asc",
+    });
+    expect(flat.notes.map((d) => d.id)).toEqual(["20260101120000-leaf001"]);
+    expect(flat.folderNote).toBeNull();
+    expect(flat.folderDoc).toBeNull();
+  });
+
+  it("shows the selected doc first followed by its subdocs and nested groups", () => {
+    const docs = buildDocItems(rows);
+    const forced = new Set(["20260101120001-parent1"]);
+    const sel = {
+      kind: "doc" as const,
+      notebookId: "nb-1",
+      docId: "20260101120001-parent1",
+      path: "/20260101120001-parent1.sy",
+    };
+
+    const grouped = getGroupedNotesForSelection(docs, sel, {
+      searchQuery: "",
+      sortBy: "title-asc",
+      notebooks: nb,
+      forcedDocIds: forced,
+    });
+    expect(grouped.directNotes.map((d) => d.id)).toEqual([
+      "20260101120001-parent1",
+      "20260101120002-subleaf",
+    ]);
+    expect(grouped.groups).toHaveLength(1);
+    expect(grouped.groups[0].folder.id).toBe("20260101120003-subfold");
+    expect(grouped.groups[0].notes.map((d) => d.id)).toEqual(["20260101120004-grandch"]);
+    expect(grouped.totalCount).toBe(3);
+
+    const flatDirect = getNotesForSelection(docs, sel, {
+      includeSubdocs: false,
+      searchQuery: "",
+      sortBy: "title-asc",
+    });
+    expect(flatDirect.notes.map((d) => d.id)).toEqual([
+      "20260101120001-parent1",
+      "20260101120003-subfold",
+      "20260101120002-subleaf",
+    ]);
+
+    const flatAll = getNotesForSelection(docs, sel, {
+      includeSubdocs: true,
+      searchQuery: "",
+      sortBy: "title-asc",
+    });
+    expect(flatAll.notes[0].id).toBe("20260101120001-parent1");
+    expect(flatAll.notes).toHaveLength(4);
+  });
+
+  it("filters selected doc and subdocs independently with search query", () => {
+    const docs = buildDocItems(rows);
+    const forced = new Set(["20260101120001-parent1"]);
+    const sel = {
+      kind: "doc" as const,
+      notebookId: "nb-1",
+      docId: "20260101120001-parent1",
+      path: "/20260101120001-parent1.sy",
+    };
+
+    const matchSub = getGroupedNotesForSelection(docs, sel, {
+      searchQuery: "Sub Leaf",
+      sortBy: "title-asc",
+      notebooks: nb,
+      forcedDocIds: forced,
+    });
+    expect(matchSub.directNotes.map((d) => d.id)).toEqual(["20260101120002-subleaf"]);
+    expect(matchSub.totalCount).toBe(1);
+
+    const matchSelf = getGroupedNotesForSelection(docs, sel, {
+      searchQuery: "Forced Parent",
+      sortBy: "title-asc",
+      notebooks: nb,
+      forcedDocIds: forced,
+    });
+    expect(matchSelf.directNotes.map((d) => d.id)).toEqual([
+      "20260101120001-parent1",
+      "20260101120002-subleaf",
+    ]);
   });
 });

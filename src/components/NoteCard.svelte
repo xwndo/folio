@@ -9,9 +9,10 @@
   interface Props {
     store: NavigatorStore;
     doc: DocItem;
+    isFolderDoc?: boolean;
   }
 
-  let { store, doc }: Props = $props();
+  let { store, doc, isFolderDoc = false }: Props = $props();
 
   const DOC_MIME = "application/x-siyuan-nn-doc";
 
@@ -70,7 +71,7 @@
     event.stopPropagation();
     store.expandNode(`nb:${doc.notebookId}`);
     store.selectTarget({
-      kind: "folder",
+      kind: store.isForcedDoc(doc.id) ? "doc" : "folder",
       notebookId: doc.notebookId,
       docId: doc.id,
       path: doc.path,
@@ -87,6 +88,10 @@
   }
 
   function handleDragStart(event: DragEvent) {
+    if (isFolderDoc) {
+      event.preventDefault();
+      return;
+    }
     const ids = store.getDragDocIds(doc.id);
     const payload: DragPayload = {
       kind: "doc",
@@ -118,6 +123,7 @@
   }
 
   function handleDragOver(event: DragEvent) {
+    if (isFolderDoc) return;
     if (
       !store.draggingPayload &&
       !event.dataTransfer?.types.includes(DOC_MIME)
@@ -136,6 +142,7 @@
   }
 
   function handleDrop(event: DragEvent) {
+    if (isFolderDoc) return;
     event.preventDefault();
     const position = dropPosition ?? "after";
     dropPosition = null;
@@ -162,13 +169,14 @@
   class:is-selected={isSelected}
   class:is-pinned={doc.isPinned}
   class:is-compact={isCompact}
+  class:is-folder-doc={isFolderDoc}
   class:is-drop-before={dropPosition === "before"}
   class:is-drop-after={dropPosition === "after"}
   data-doc-id={doc.id}
   role="option"
   aria-selected={isSelected || isActive}
   tabindex="0"
-  draggable={!store.isMobile}
+  draggable={!store.isMobile && !isFolderDoc}
   onclick={handleOpen}
   oncontextmenu={handleContextMenu}
   ondragstart={handleDragStart}
@@ -209,6 +217,10 @@
           {/if}
         {/if}
 
+        {#if isFolderDoc}
+          <span class="nn-folder-doc-badge">{store.t("folderDocPrefix")}</span>
+        {/if}
+
         <span class="nn-card-title" class:is-multiline={effective.titleRows > 1} title={doc.hpath}>
           {doc.title || store.t("untitledNote")}
           {#if inlineCountText}
@@ -216,7 +228,7 @@
           {/if}
         </span>
 
-        {#if doc.subFileCount > 0}
+        {#if !isFolderDoc && doc.subFileCount > 0}
           <button
             type="button"
             class="nn-subdoc-pill"

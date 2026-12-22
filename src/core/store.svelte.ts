@@ -119,6 +119,7 @@ export class NavigatorStore {
   imageCache = $state<Map<string, string>>(new Map());
   taskCache = $state<Map<string, TaskProgress>>(new Map());
   textStatsCache = $state<Map<string, TextStats>>(new Map());
+  hasContentCache = $state<Map<string, boolean>>(new Map());
   loading = $state<boolean>(false);
   loadingDetail = $state<string>("");
   error = $state<string | null>(null);
@@ -146,6 +147,8 @@ export class NavigatorStore {
   private imagePendingKeys = new Set<string>();
   private taskPendingKeys = new Set<string>();
   private textStatsPendingKeys = new Set<string>();
+  private hasContentPendingKeys = new Set<string>();
+  private dirtyMetaDocIds = new Set<string>();
   private deletedTombstones = new Map<string, number>();
   private pendingMoves = new Map<string, PendingMove>();
   /** Recently moved ids kept immune from `removeDoc` tombstones longer than the pending move itself. */
@@ -174,6 +177,7 @@ export class NavigatorStore {
       imageMap: this.imageCache,
       taskMap: this.taskCache,
       textStatsMap: this.textStatsCache,
+      hasContentMap: this.hasContentCache,
       previewFlagsKey: this.previewFlagsKey,
     });
     return this.config.hideNotebookRootDoc
@@ -213,7 +217,7 @@ export class NavigatorStore {
   currentScopeKey = $derived.by<string | null>(() => {
     const sel = this.selection;
     if (sel.kind === "notebook") return `nb:${sel.notebookId}`;
-    if (sel.kind === "folder") return sel.docId;
+    if (sel.kind === "folder" || sel.kind === "doc") return sel.docId;
     return null;
   });
 
@@ -288,7 +292,8 @@ export class NavigatorStore {
         this.selection.kind === "workspace" ||
         this.selection.kind === "favorites" ||
         this.selection.kind === "notebook" ||
-        this.selection.kind === "folder") &&
+        this.selection.kind === "folder" ||
+        this.selection.kind === "doc") &&
       this.config.noteGrouping === "folder"
   );
 
@@ -332,13 +337,17 @@ export class NavigatorStore {
         this.groupedResult.groups,
         this.collapsedListGroupSet,
         Boolean(this.searchQuery.trim()),
-        this.directGroupCollapseId ?? undefined
+        this.directGroupCollapseId ?? undefined,
+        this.groupedResult.rootFolderDoc
       );
     }
     if (this.isDateGroupedView) {
-      return this.dateGroups.flatMap((g) => g.notes);
+      const notes = this.dateGroups.flatMap((g) => g.notes);
+      return this.filteredResult.folderDoc ? [this.filteredResult.folderDoc, ...notes] : notes;
     }
-    return this.filteredResult.notes;
+    return this.filteredResult.folderDoc
+      ? [this.filteredResult.folderDoc, ...this.filteredResult.notes]
+      : this.filteredResult.notes;
   });
 
   selectedDocCount = $derived.by(() => this.selectedDocIds.length);
@@ -347,7 +356,7 @@ export class NavigatorStore {
     if (this.isGroupedView && this.groupedResult) {
       return this.groupedResult.totalCount;
     }
-    return this.filteredResult.notes.length;
+    return this.filteredResult.notes.length + (this.filteredResult.folderDoc ? 1 : 0);
   });
 
   pinnedCount = $derived.by(() => {
@@ -406,6 +415,12 @@ export class NavigatorStore {
           this.treeData.docById.get(sel.docId)?.title ||
           i18n.untitledNote ||
           "Folder"
+        );
+      case "doc":
+        return (
+          this.treeData.docById.get(sel.docId)?.title ||
+          i18n.untitledNote ||
+          "Document"
         );
       case "tag":
         return `#${sel.tag}`;
@@ -566,6 +581,10 @@ export class NavigatorStore {
         typeof raw.showNotebookSection === "boolean"
           ? raw.showNotebookSection
           : DEFAULT_CONFIG.showNotebookSection,
+      showNotebookDocsInTree:
+        typeof raw.showNotebookDocsInTree === "boolean"
+          ? raw.showNotebookDocsInTree
+          : DEFAULT_CONFIG.showNotebookDocsInTree,
       navFontSize: clampSetting(raw.navFontSize, DEFAULT_CONFIG.navFontSize, 11, 16),
       navLineHeight: clampSetting(raw.navLineHeight, DEFAULT_CONFIG.navLineHeight, 1.1, 1.8),
       navItemHeight: clampSetting(
@@ -1017,7 +1036,7 @@ export class NavigatorStore {
       for (const row of nextRows) {
         const prevTs = prevUpdatedById.get(row.id);
         const nextTs = parseIal(row.ial).updated || row.updated || "";
-        if (prevTs && nextTs && prevTs !== nextTs) {
+        if (prevTs && nextTs && prevTs !== nextTs && this.hasPendingAttrForDoc(row.id)) {
           this.copyCachedMetaForUpdated(row.id, prevTs, nextTs);
         }
       }
@@ -1032,6 +1051,15 @@ export class NavigatorStore {
       // them so the optimistic entries can be dropped without blinking out.
       if (this.pendingCreates.size > 0 || this.pendingMoves.size > 0) {
         this.scheduleRefresh(1200);
+      }
+
+      if (!silent) {
+        this.dirtyMetaDocIds.clear();
+        this.invalidateDocMeta();
+      } else if (this.dirtyMetaDocIds.size > 0) {
+        const dirty = Array.from(this.dirtyMetaDocIds);
+        this.dirtyMetaDocIds.clear();
+        this.invalidateDocMeta(dirty);
       }
 
       // Load previews, feature images, and task counts for currently visible notes
@@ -1050,7 +1078,7 @@ export class NavigatorStore {
       if (!nbs.some((n) => n.id === sel.notebookId)) {
         this.selection = { kind: "all" };
       }
-    } else if (sel.kind === "folder") {
+    } else if (sel.kind === "folder" || sel.kind === "doc") {
       const found = rows.find((r) => r.id === sel.docId);
       if (!found) {
         if (nbs.some((n) => n.id === sel.notebookId)) {
@@ -1060,7 +1088,7 @@ export class NavigatorStore {
         }
       } else if (found.path !== sel.path) {
         this.selection = {
-          kind: "folder",
+          kind: sel.kind,
           notebookId: found.box,
           docId: found.id,
           path: found.path,
@@ -1075,19 +1103,47 @@ export class NavigatorStore {
     const needImage = this.config.showFeatureImage && app.mode === "standard";
     const needTask = this.config.showTaskProgress;
     const needTextStats = app.textCount !== "none";
-    if (!needPreview && !needImage && !needTask && !needTextStats) return;
 
-    const candidates: DocItem[] = [];
     const activeFolderNote =
       this.isGroupedView && this.groupedResult
         ? this.groupedResult.folderNote
         : this.filteredResult.folderNote;
-    if (activeFolderNote) {
-      candidates.push(activeFolderNote);
+
+    const visibleFolderDocs: DocItem[] = [];
+    const seenFolderDocIds = new Set<string>();
+    const addFolderDoc = (doc: DocItem | null | undefined) => {
+      if (!doc || !doc.id || doc.id.startsWith("nb:") || seenFolderDocIds.has(doc.id)) return;
+      seenFolderDocIds.add(doc.id);
+      visibleFolderDocs.push(doc);
+    };
+    addFolderDoc(activeFolderNote);
+    if (this.isGroupedView && this.groupedResult) {
+      const forceExpand = Boolean(this.searchQuery.trim());
+      const walkGroups = (groups: typeof this.groupedResult.groups) => {
+        for (const group of groups) {
+          addFolderDoc(group.folder);
+          if (forceExpand || !this.collapsedListGroupSet.has(group.folder.id)) {
+            walkGroups(group.subgroups);
+          }
+        }
+      };
+      walkGroups(this.groupedResult.groups);
     }
+
+    if (!needPreview && !needImage && !needTask && !needTextStats && visibleFolderDocs.length === 0) {
+      return;
+    }
+
+    const candidates: DocItem[] = [];
+    const seenCandidateIds = new Set<string>();
+    const addCandidate = (doc: DocItem | null | undefined) => {
+      if (!doc || !doc.id || seenCandidateIds.has(doc.id)) return;
+      seenCandidateIds.add(doc.id);
+      candidates.push(doc);
+    };
+    addCandidate(activeFolderNote);
     for (const note of this.visibleListNotes) {
-      candidates.push(note);
-      if (candidates.length >= 120) break;
+      addCandidate(note);
     }
 
     const previewIds: string[] = [];
@@ -1098,12 +1154,23 @@ export class NavigatorStore {
     const taskKeyById = new Map<string, string>();
     const textStatsIds: string[] = [];
     const textStatsKeyById = new Map<string, string>();
+    const hasContentIds: string[] = [];
+    const hasContentKeyById = new Map<string, string>();
 
     const flags = this.previewFlagsKey;
 
+    for (const doc of visibleFolderDocs) {
+      const baseKey = `${doc.id}:${doc.updated}`;
+      if (!this.hasContentCache.has(baseKey) && !this.hasContentPendingKeys.has(baseKey)) {
+        this.hasContentPendingKeys.add(baseKey);
+        hasContentIds.push(doc.id);
+        hasContentKeyById.set(doc.id, baseKey);
+      }
+    }
+
     for (const doc of candidates) {
       const baseKey = `${doc.id}:${doc.updated}`;
-      if (needPreview) {
+      if (needPreview && previewIds.length < 120) {
         const pKey = `${baseKey}:${flags}`;
         if (!this.previewCache.has(pKey) && !this.previewPendingKeys.has(pKey)) {
           this.previewPendingKeys.add(pKey);
@@ -1111,26 +1178,34 @@ export class NavigatorStore {
           previewKeyById.set(doc.id, pKey);
         }
       }
-      if (needImage && !doc.titleImgUrl) {
+      if (needImage && !doc.titleImgUrl && imageIds.length < 120) {
         if (!this.imageCache.has(baseKey) && !this.imagePendingKeys.has(baseKey)) {
           this.imagePendingKeys.add(baseKey);
           imageIds.push(doc.id);
           imageKeyById.set(doc.id, baseKey);
         }
       }
-      if (needTask) {
+      if (needTask && taskIds.length < 120) {
         if (!this.taskCache.has(baseKey) && !this.taskPendingKeys.has(baseKey)) {
           this.taskPendingKeys.add(baseKey);
           taskIds.push(doc.id);
           taskKeyById.set(doc.id, baseKey);
         }
       }
-      if (needTextStats) {
+      if (needTextStats && textStatsIds.length < 120) {
         if (!this.textStatsCache.has(baseKey) && !this.textStatsPendingKeys.has(baseKey)) {
           this.textStatsPendingKeys.add(baseKey);
           textStatsIds.push(doc.id);
           textStatsKeyById.set(doc.id, baseKey);
         }
+      }
+      if (
+        (!needPreview || previewIds.length >= 120) &&
+        (!needImage || imageIds.length >= 120) &&
+        (!needTask || taskIds.length >= 120) &&
+        (!needTextStats || textStatsIds.length >= 120)
+      ) {
+        break;
       }
     }
 
@@ -1138,11 +1213,13 @@ export class NavigatorStore {
       previewIds.length === 0 &&
       imageIds.length === 0 &&
       taskIds.length === 0 &&
-      textStatsIds.length === 0
+      textStatsIds.length === 0 &&
+      hasContentIds.length === 0
     ) {
       return;
     }
 
+    let discoveredFolderWithContent = false;
     try {
       const fetched = await fetchDocMetaBatchViaSql({
         previewDocIds: previewIds,
@@ -1151,6 +1228,7 @@ export class NavigatorStore {
         imageDocIds: imageIds,
         taskDocIds: taskIds,
         textStatsDocIds: textStatsIds,
+        hasContentDocIds: hasContentIds,
       });
 
       if (previewIds.length > 0) {
@@ -1195,11 +1273,37 @@ export class NavigatorStore {
         }
         this.textStatsCache = nextStats;
       }
+
+      if (hasContentIds.length > 0) {
+        const nextHasContent = new Map(this.hasContentCache);
+        let updated = false;
+        for (const id of hasContentIds) {
+          const key = hasContentKeyById.get(id)!;
+          if (fetched.hasContent.has(id)) {
+            const val = fetched.hasContent.get(id)!;
+            nextHasContent.set(key, val);
+            updated = true;
+            if (val) discoveredFolderWithContent = true;
+          }
+          this.hasContentPendingKeys.delete(key);
+        }
+        if (updated) {
+          this.hasContentCache = nextHasContent;
+        }
+      }
     } catch {
       for (const key of previewKeyById.values()) this.previewPendingKeys.delete(key);
       for (const key of imageKeyById.values()) this.imagePendingKeys.delete(key);
       for (const key of taskKeyById.values()) this.taskPendingKeys.delete(key);
       for (const key of textStatsKeyById.values()) this.textStatsPendingKeys.delete(key);
+      for (const key of hasContentKeyById.values()) this.hasContentPendingKeys.delete(key);
+    }
+
+    if (
+      discoveredFolderWithContent &&
+      (needPreview || needImage || needTask || needTextStats)
+    ) {
+      void this.ensureVisibleMeta();
     }
   }
 
@@ -1328,6 +1432,19 @@ export class NavigatorStore {
         docId: targetFolder.id,
         path: targetFolder.path,
       };
+    } else if (this.config.showNotebookDocsInTree) {
+      const rootDocId = doc.ancestorIds[0] ?? doc.id;
+      const rootDoc = this.treeData.docById.get(rootDocId) ?? doc;
+      if (!isDocFolder(rootDoc, this.forcedDocSet)) {
+        this.selection = {
+          kind: "doc",
+          notebookId: rootDoc.notebookId,
+          docId: rootDoc.id,
+          path: rootDoc.path,
+        };
+      } else {
+        this.selection = { kind: "notebook", notebookId: doc.notebookId };
+      }
     } else {
       this.selection = { kind: "notebook", notebookId: doc.notebookId };
     }
@@ -1378,11 +1495,20 @@ export class NavigatorStore {
     this.updateConfig({ collapsedIds: next });
   }
 
+  private hasExpandableChildren(n: FolderNode): boolean {
+    return (
+      n.children.length > 0 ||
+      (this.config.showNotebookDocsInTree &&
+        n.kind === "notebook" &&
+        (n.directDocs?.length ?? 0) > 0)
+    );
+  }
+
   collapseAll(): void {
     const ids: string[] = [];
     const visit = (nodes: FolderNode[]) => {
       for (const n of nodes) {
-        if (n.children.length > 0) {
+        if (this.hasExpandableChildren(n)) {
           ids.push(n.nodeId);
           visit(n.children);
         }
@@ -1400,7 +1526,7 @@ export class NavigatorStore {
     if (this.workspaceCollapsed) return false;
     const visit = (nodes: FolderNode[]): boolean => {
       for (const n of nodes) {
-        if (n.children.length > 0) {
+        if (this.hasExpandableChildren(n)) {
           if (!this.collapsedSet.has(n.nodeId)) return true;
           if (visit(n.children)) return true;
         }
@@ -1688,6 +1814,7 @@ export class NavigatorStore {
       | "listShowIndentGuides"
       | "showNoteCount"
       | "separateNoteCounts"
+      | "showNotebookDocsInTree"
       | "showShortcutsSection"
       | "showShortcutAll"
       | "showShortcutPinned"
@@ -1761,8 +1888,21 @@ export class NavigatorStore {
     if (!this.forcedDocSet.has(docId)) return false;
     const next = this.config.forcedDocIds.filter((id) => id !== docId);
     this.updateConfig({ forcedDocIds: next });
+    const doc = this.treeData.docById.get(docId);
+    if (
+      this.selection.kind === "doc" &&
+      this.selection.docId === docId &&
+      doc &&
+      (doc.subFileCount > 0 || doc.isExplicitFolder)
+    ) {
+      this.selection = {
+        kind: "folder",
+        notebookId: doc.notebookId,
+        docId: doc.id,
+        path: doc.path,
+      };
+    }
     if (options?.notify) {
-      const doc = this.treeData.docById.get(docId);
       const title = doc?.title || docId;
       showMessage(this.t("restoredAsFolderToast", { title }), 2500, "info");
     }
@@ -1785,7 +1925,7 @@ export class NavigatorStore {
 
   resolveCreateTarget(): { notebookId: string; parentDoc?: DocItem } | null {
     const sel = this.selection;
-    if (sel.kind === "folder") {
+    if (sel.kind === "folder" || sel.kind === "doc") {
       const parentDoc = this.treeData.docById.get(sel.docId);
       if (parentDoc) {
         return { notebookId: sel.notebookId, parentDoc };
@@ -1941,6 +2081,60 @@ export class NavigatorStore {
     }
   }
 
+  markDocMetaDirty(docId?: string | null): void {
+    const activeEditorRootId = getActiveEditor(false)?.protyle?.block?.rootID;
+    for (const id of [docId, this.activeDocId, activeEditorRootId]) {
+      if (typeof id === "string" && id) {
+        this.dirtyMetaDocIds.add(id);
+      }
+    }
+  }
+
+  private hasPendingAttrForDoc(docId: string): boolean {
+    for (const entry of this.pendingAttrOverrides.values()) {
+      if (entry.docId === docId) return true;
+    }
+    return false;
+  }
+
+  private invalidateDocMeta(docIds?: Iterable<string>): void {
+    if (!docIds) {
+      if (this.previewCache.size > 0) this.previewCache = new Map();
+      if (this.imageCache.size > 0) this.imageCache = new Map();
+      if (this.taskCache.size > 0) this.taskCache = new Map();
+      if (this.textStatsCache.size > 0) this.textStatsCache = new Map();
+      if (this.hasContentCache.size > 0) this.hasContentCache = new Map();
+      return;
+    }
+
+    const prefixes = Array.from(new Set(docIds))
+      .filter(Boolean)
+      .map((id) => `${id}:`);
+    if (prefixes.length === 0) return;
+
+    const prune = <T>(cache: Map<string, T>): Map<string, T> => {
+      let next: Map<string, T> | null = null;
+      for (const key of cache.keys()) {
+        if (prefixes.some((p) => key.startsWith(p))) {
+          if (!next) next = new Map(cache);
+          next.delete(key);
+        }
+      }
+      return next ?? cache;
+    };
+
+    const nextPreview = prune(this.previewCache);
+    if (nextPreview !== this.previewCache) this.previewCache = nextPreview;
+    const nextImage = prune(this.imageCache);
+    if (nextImage !== this.imageCache) this.imageCache = nextImage;
+    const nextTask = prune(this.taskCache);
+    if (nextTask !== this.taskCache) this.taskCache = nextTask;
+    const nextStats = prune(this.textStatsCache);
+    if (nextStats !== this.textStatsCache) this.textStatsCache = nextStats;
+    const nextHasContent = prune(this.hasContentCache);
+    if (nextHasContent !== this.hasContentCache) this.hasContentCache = nextHasContent;
+  }
+
   private copyCachedMetaForUpdated(docId: string, oldUpdated: string, newUpdated: string): void {
     if (!oldUpdated || !newUpdated || oldUpdated === newUpdated) return;
     const oldBase = `${docId}:${oldUpdated}`;
@@ -1974,6 +2168,13 @@ export class NavigatorStore {
       const next = new Map(this.textStatsCache);
       next.set(newBase, cachedStats);
       this.textStatsCache = next;
+    }
+
+    const cachedHasContent = this.hasContentCache.get(oldBase);
+    if (cachedHasContent !== undefined && !this.hasContentCache.has(newBase)) {
+      const next = new Map(this.hasContentCache);
+      next.set(newBase, cachedHasContent);
+      this.hasContentCache = next;
     }
   }
 

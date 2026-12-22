@@ -288,16 +288,19 @@ export async function fetchDocMetaBatchViaSql(options: {
   imageDocIds: string[];
   taskDocIds: string[];
   textStatsDocIds: string[];
+  hasContentDocIds?: string[];
 }): Promise<{
   previews: Map<string, string>;
   images: Map<string, string>;
   tasks: Map<string, TaskProgress>;
   textStats: Map<string, TextStats>;
+  hasContent: Map<string, boolean>;
 }> {
   const previews = new Map<string, string>();
   const images = new Map<string, string>();
   const tasks = new Map<string, TaskProgress>();
   const textStats = new Map<string, TextStats>();
+  const hasContent = new Map<string, boolean>();
 
   // 1. Previews
   if (options.previewDocIds.length > 0) {
@@ -364,7 +367,7 @@ export async function fetchDocMetaBatchViaSql(options: {
     try {
       const batch = options.taskDocIds.slice(0, 120);
       const inClause = batch.map((id) => `'${escapeSqlString(id)}'`).join(", ");
-      const stmt = `SELECT root_id, SUM(CASE WHEN markdown LIKE '%[x]%' OR markdown LIKE '%[X]%' THEN 1 ELSE 0 END) AS done, COUNT(*) AS total FROM blocks WHERE root_id IN (${inClause}) AND type = 'i' AND subtype = 't' GROUP BY root_id`;
+      const stmt = `SELECT root_id, SUM(CASE WHEN markdown LIKE '%[x]%' OR markdown LIKE '%[X]%' THEN 1 ELSE 0 END) AS done, COUNT(*) AS total FROM blocks WHERE root_id IN (${inClause}) AND type = 'i' AND subtype = 't' GROUP BY root_id LIMIT ${batch.length}`;
       const rows = await postKernel<
         Array<{ root_id: string; done?: number; total?: number } | null>
       >("/api/query/sql", { stmt });
@@ -386,7 +389,7 @@ export async function fetchDocMetaBatchViaSql(options: {
     try {
       const batch = options.textStatsDocIds.slice(0, 120);
       const inClause = batch.map((id) => `'${escapeSqlString(id)}'`).join(", ");
-      const stmt = `SELECT root_id, SUM(LENGTH(REPLACE(REPLACE(REPLACE(content, ' ', ''), char(9), ''), char(10), ''))) AS chars, SUM(CASE WHEN TRIM(content) = '' THEN 0 ELSE LENGTH(TRIM(content)) - LENGTH(REPLACE(TRIM(content), ' ', '')) + 1 END) AS words FROM blocks WHERE root_id IN (${inClause}) AND type IN ('p', 'h', 'l', 'b', 'c', 't') AND content != '' GROUP BY root_id`;
+      const stmt = `SELECT root_id, SUM(LENGTH(REPLACE(REPLACE(REPLACE(content, ' ', ''), char(9), ''), char(10), ''))) AS chars, SUM(CASE WHEN TRIM(content) = '' THEN 0 ELSE LENGTH(TRIM(content)) - LENGTH(REPLACE(TRIM(content), ' ', '')) + 1 END) AS words FROM blocks WHERE root_id IN (${inClause}) AND type IN ('p', 'h', 'l', 'b', 'c', 't') AND content != '' GROUP BY root_id LIMIT ${batch.length}`;
       const rows = await postKernel<
         Array<{ root_id: string; chars?: number; words?: number } | null>
       >("/api/query/sql", { stmt });
@@ -402,7 +405,33 @@ export async function fetchDocMetaBatchViaSql(options: {
     }
   }
 
-  return { previews, images, tasks, textStats };
+  // 5. Folder/document non-empty body detection
+  if (options.hasContentDocIds && options.hasContentDocIds.length > 0) {
+    const chunkSize = 200;
+    for (let i = 0; i < options.hasContentDocIds.length; i += chunkSize) {
+      const chunk = options.hasContentDocIds.slice(i, i + chunkSize);
+      const inClause = chunk.map((id) => `'${escapeSqlString(id)}'`).join(", ");
+      const stmt = `SELECT root_id, COUNT(*) AS cnt FROM blocks WHERE root_id IN (${inClause}) AND type != 'd' AND (TRIM(content) != '' OR TRIM(REPLACE(REPLACE(markdown, char(10), ''), char(13), '')) != '' OR type IN ('av', 'iframe', 'widget', 'video', 'audio', 'html', 'query_embed', 'tb')) GROUP BY root_id LIMIT ${chunk.length}`;
+      try {
+        const rows = await postKernel<
+          Array<{ root_id: string; cnt?: number } | null>
+        >("/api/query/sql", { stmt });
+        const nonEmpty = new Set<string>();
+        for (const row of rows ?? []) {
+          if (row && row.root_id && Number(row.cnt ?? 0) > 0) {
+            nonEmpty.add(row.root_id);
+          }
+        }
+        for (const id of chunk) {
+          hasContent.set(id, nonEmpty.has(id));
+        }
+      } catch {
+        // Non-fatal: omit failed chunk IDs so the store can retry later
+      }
+    }
+  }
+
+  return { previews, images, tasks, textStats, hasContent };
 }
 
 export async function createDocWithMd(

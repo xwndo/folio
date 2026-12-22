@@ -332,5 +332,8 @@
   "settingForcedDocsRemove": "恢复为文件夹",
   "forcedDocNotFound": "（未在当前工作区找到该文档）",
   "forcedDocAlreadyAdded": "该文档已在指定列表中",
-  "forcedDocInvalidInput": "请输入有效的思源文档 ID，或从下方列表中选择文件夹"
+  "forcedDocInvalidInput": "请输入有效的思源文档 ID，或从下方列表中选择文件夹",
+  "folderDocPrefix": "目录文档",
+  "settingShowNotebookDocsInTree": "在目录树内显示主目录下的文档",
+  "settingShowNotebookDocsInTreeDesc": "展开顶层笔记本（主目录）时，在目录树中以文档类型展示其直属文档；下级子目录不做更改。"
 }

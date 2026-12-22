@@ -1,9 +1,12 @@
 <script lang="ts">
   import Self from "./FolderTreeItem.svelte";
+  import DocIconGlyph from "./DocIconGlyph.svelte";
   import IconEffect from "./IconEffect.svelte";
-  import { openFolderNodeContextMenu } from "../core/actions";
+  import { openDocContextMenu, openFolderNodeContextMenu } from "../core/actions";
+  import { getNotebookTreeEntries } from "../core/mapper";
+  import { UNIFORM_FOLDER_ICON_STYLES } from "../core/toolbarIcons";
   import type { NavigatorStore } from "../core/store.svelte";
-  import type { DragPayload, FolderNode } from "../core/types";
+  import type { DocItem, DragPayload, FolderNode } from "../core/types";
 
   interface Props {
     store: NavigatorStore;
@@ -19,6 +22,8 @@
 
   let isDragOver = $state(false);
   let dropPosition = $state<"before" | "after" | "into" | null>(null);
+  let dragOverDocId = $state<string | null>(null);
+  let dragOverDocPos = $state<"before" | "after" | null>(null);
 
   let isSelected = $derived.by(() => {
     const sel = store.selection;
@@ -29,7 +34,23 @@
   });
 
   let isCollapsed = $derived(store.isCollapsed(node.nodeId));
-  let hasChildren = $derived(node.children.length > 0);
+  let treeEntries = $derived.by(() =>
+    getNotebookTreeEntries(
+      node,
+      store.config.navSortBy,
+      store.config.showNotebookDocsInTree
+    )
+  );
+  let hasChildren = $derived(treeEntries.length > 0);
+  let useUniformIcons = $derived(store.config.iconEffect !== "default");
+  let folderStyle = $derived(
+    UNIFORM_FOLDER_ICON_STYLES.find(
+      (style) => style.value === store.config.uniformFolderIconStyle
+    ) ?? UNIFORM_FOLDER_ICON_STYLES[0]
+  );
+  let docIconStrokeWidth = $derived(
+    folderStyle.mode === "stroke" ? (folderStyle.strokeWidth ?? 1.3) : 1.3
+  );
   let isHiddenNode = $derived(store.isNodeHidden(node.nodeId));
   let effectiveAccent = $derived(
     node.customColor || (store.config.navRainbowMode !== "none" ? rainbowColor : "")
@@ -228,6 +249,100 @@
       void store.moveDocsToTarget(payload, node.notebookId, node.path, node.docId);
     }
   }
+
+  function isSameLevelNotebookDoc(doc: DocItem, payload = store.draggingPayload): boolean {
+    if (!payload || (payload.extraDocIds && !Array.isArray(payload.extraDocIds))) return false;
+    const ids = [payload.docId, ...(payload.extraDocIds ?? [])];
+    return ids.every((id) => {
+      const dragged = store.treeData.docById.get(id);
+      return Boolean(
+        dragged &&
+          dragged.notebookId === doc.notebookId &&
+          dragged.parentDocId === null
+      );
+    });
+  }
+
+  function handleSelectDoc(doc: DocItem, splitRight = false) {
+    store.selectTarget({
+      kind: "doc",
+      notebookId: doc.notebookId,
+      docId: doc.id,
+      path: doc.path,
+    });
+    store.openDoc(doc.id, splitRight);
+  }
+
+  function handleDocDragStart(event: DragEvent, doc: DocItem) {
+    if (store.isMobile) return;
+    const payload: DragPayload = {
+      kind: "doc",
+      docId: doc.id,
+      notebookId: doc.notebookId,
+      path: doc.path,
+      title: doc.title || store.t("untitledNote"),
+    };
+    store.draggingPayload = payload;
+    event.dataTransfer?.setData(DOC_MIME, JSON.stringify(payload));
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+  }
+
+  function handleDocDragEnd() {
+    store.draggingPayload = null;
+    dragOverDocId = null;
+    dragOverDocPos = null;
+  }
+
+  function handleDocDragOver(event: DragEvent, doc: DocItem) {
+    if (
+      !store.draggingPayload &&
+      !event.dataTransfer?.types.includes(DOC_MIME)
+    ) {
+      return;
+    }
+    if (store.draggingPayload && !isSameLevelNotebookDoc(doc)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = "move";
+    }
+    const el = event.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    dragOverDocId = doc.id;
+    dragOverDocPos = event.clientY - rect.top < rect.height / 2 ? "before" : "after";
+  }
+
+  function handleDocDragLeave(doc: DocItem) {
+    if (dragOverDocId === doc.id) {
+      dragOverDocId = null;
+      dragOverDocPos = null;
+    }
+  }
+
+  function handleDocDrop(event: DragEvent, doc: DocItem) {
+    event.preventDefault();
+    event.stopPropagation();
+    const pos = dragOverDocId === doc.id && dragOverDocPos ? dragOverDocPos : "after";
+    dragOverDocId = null;
+    dragOverDocPos = null;
+
+    let payload: DragPayload | null = store.draggingPayload;
+    if (!payload) {
+      const raw = event.dataTransfer?.getData(DOC_MIME);
+      if (raw) {
+        try {
+          payload = JSON.parse(raw) as DragPayload;
+        } catch {
+          payload = null;
+        }
+      }
+    }
+    store.draggingPayload = null;
+    if (!payload || !isSameLevelNotebookDoc(doc, payload)) return;
+    void store.reorderDocsToTarget(payload, doc.id, pos, true);
+  }
 </script>
 
 <div class="nn-tree-branch">
@@ -332,8 +447,63 @@
       style="--nn-guide-x: {22 + depth * store.config.navIndent}px"
       role="group"
     >
-      {#each node.children as child (child.nodeId)}
-        <Self {store} node={child} depth={depth + 1} {rainbowColor} />
+      {#each treeEntries as entry (entry.kind === "folder" ? entry.node.nodeId : `doc:${entry.doc.id}`)}
+        {#if entry.kind === "folder"}
+          <Self {store} node={entry.node} depth={depth + 1} {rainbowColor} />
+        {:else}
+          {@const doc = entry.doc}
+          {@const isDocHidden = store.isNodeHidden(doc.id)}
+          {@const isDocSelected = store.selection.kind === "doc" && store.selection.docId === doc.id}
+          <div
+            class="nn-tree-row nn-tree-doc-row"
+            class:is-selected={isDocSelected}
+            class:is-hidden-node={isDocHidden}
+            class:is-drop-before={dragOverDocId === doc.id && dragOverDocPos === "before"}
+            class:is-drop-after={dragOverDocId === doc.id && dragOverDocPos === "after"}
+            draggable={!store.isMobile}
+            style="padding-left: {(store.isMobile ? 2 : 4) + (depth + 1) * store.config.navIndent}px"
+            role="treeitem"
+            aria-selected={isDocSelected}
+            tabindex="0"
+            onclick={() => handleSelectDoc(doc, false)}
+            oncontextmenu={(e) => openDocContextMenu(store, doc, e)}
+            ondragstart={(e) => handleDocDragStart(e, doc)}
+            ondragend={handleDocDragEnd}
+            ondragover={(e) => handleDocDragOver(e, doc)}
+            ondragleave={() => handleDocDragLeave(doc)}
+            ondrop={(e) => handleDocDrop(e, doc)}
+            onkeydown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleSelectDoc(doc, e.ctrlKey || e.metaKey);
+              }
+            }}
+          >
+            <span class="nn-chevron-spacer"></span>
+            <span class="nn-node-icon nn-tree-doc-icon" aria-hidden="true">
+              {#if useUniformIcons}
+                <DocIconGlyph strokeWidth={docIconStrokeWidth} size={14} />
+              {:else if doc.icon.type === "emoji"}
+                <span class="nn-emoji-icon">{doc.icon.value}</span>
+              {:else if doc.icon.type === "image"}
+                <img class="nn-emoji-icon nn-doc-icon-img" src={doc.icon.value} alt="" />
+              {:else}
+                <svg viewBox="0 0 16 16" width="14" height="14">
+                  <path fill="currentColor" d="M3.5 1.5A1.5 1.5 0 0 0 2 3v10a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 14 13V5.621a1.5 1.5 0 0 0-.44-1.06l-2.121-2.122A1.5 1.5 0 0 0 10.379 2H3.5v-.5Zm0 1.5h6v2.5A1.5 1.5 0 0 0 11 7h1.5v6h-9V3Z" />
+                </svg>
+              {/if}
+            </span>
+            <span class="nn-node-label" title={doc.title}>
+              {doc.title || store.t("untitledNote")}
+            </span>
+            {#if isDocHidden}
+              <span class="nn-hidden-pill">{store.t("hiddenTag")}</span>
+            {/if}
+            {#if store.config.showNoteCount && doc.subFileCount > 0}
+              <span class="nn-count-badge">{doc.subFileCount}</span>
+            {/if}
+          </div>
+        {/if}
       {/each}
     </div>
   {/if}
