@@ -10,11 +10,13 @@
     openFolderNodeContextMenu,
     openMoveToFolderDialog,
     openSortMenu,
+    promptDeleteDoc,
+    promptDeleteDocs,
     scrollChildIntoView,
   } from "../core/actions";
   import { LIST_TOOLBAR_ICON_PATHS, UNIFORM_FOLDER_ICON_STYLES } from "../core/toolbarIcons";
   import type { NavigatorStore } from "../core/store.svelte";
-  import type { DragPayload } from "../core/types";
+  import type { DocItem, DragPayload } from "../core/types";
 
   interface Props {
     store: NavigatorStore;
@@ -139,9 +141,36 @@
     }
   }
 
+  function handleCreateNoteInRootGroup(event: MouseEvent) {
+    event.stopPropagation();
+    if (store.selection.kind === "favorites") return;
+    const scopeNode = store.currentScopeNode;
+    let target: { notebookId: string; parentDoc?: DocItem } | undefined;
+    if (scopeNode) {
+      const parentDoc =
+        scopeNode.kind === "notebook"
+          ? undefined
+          : scopeNode.docId
+            ? store.treeData.docById.get(scopeNode.docId)
+            : undefined;
+      target = { notebookId: scopeNode.notebookId, parentDoc };
+    } else if (scopeDoc) {
+      target = { notebookId: scopeDoc.notebookId, parentDoc: scopeDoc };
+    }
+    if (!target) return;
+    if (store.directGroupCollapseId && store.isListGroupCollapsed(store.directGroupCollapseId)) {
+      store.toggleListGroupCollapse(store.directGroupCollapseId);
+    }
+    void store.createNote(undefined, target, false);
+  }
+
   function handleListKeyDown(event: KeyboardEvent) {
     // Do not steal shortcuts from the search box or other inputs.
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
+    if (
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement ||
+      (event.target instanceof HTMLElement && event.target.isContentEditable)
+    ) {
       return;
     }
 
@@ -154,6 +183,20 @@
       if (store.selectedDocCount > 0) {
         event.preventDefault();
         store.clearDocSelection();
+      }
+      return;
+    }
+    if (event.key === "Delete") {
+      event.preventDefault();
+      if (store.selectedDocCount > 0) {
+        promptDeleteDocs(store, store.getSelectedDocs(), true);
+      } else if (store.activeDocId) {
+        const activeDoc =
+          store.visibleListNotes.find((d) => d.id === store.activeDocId) ??
+          store.treeData.docById.get(store.activeDocId);
+        if (activeDoc) {
+          promptDeleteDoc(store, activeDoc, true);
+        }
       }
       return;
     }
@@ -316,6 +359,17 @@
         </button>
         <button
           type="button"
+          class="nn-selection-btn is-danger"
+          title={store.t("deleteSelected")}
+          onclick={() => promptDeleteDocs(store, store.getSelectedDocs(), true)}
+        >
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path fill="currentColor" d="M6.5 1.75a.25.25 0 0 1 .25-.25h2.5a.25.25 0 0 1 .25.25V3h-3V1.75ZM11 3V1.75A1.75 1.75 0 0 0 9.25 0h-2.5A1.75 1.75 0 0 0 5 1.75V3H2.25a.75.75 0 0 0 0 1.5h.52l.66 8.59A2 2 0 0 0 5.424 15h5.152a2 2 0 0 0 1.994-1.91l.66-8.59h.52a.75.75 0 0 0 0-1.5H11Zm.73 1.5-.63 8.47a.5.5 0 0 1-.498.48H5.424a.5.5 0 0 1-.499-.48L4.296 4.5h7.434Z" />
+          </svg>
+          {store.t("deleteSelected")}
+        </button>
+        <button
+          type="button"
           class="nn-selection-btn"
           title={store.t("selectAll")}
           onclick={() => store.selectAllVisibleDocs()}
@@ -442,6 +496,17 @@
                 }
               }}
             >
+              <svg
+                class="nn-chevron-svg nn-group-chevron"
+                class:is-collapsed={isDirectGroupCollapsed}
+                viewBox="0 0 16 16"
+                width="12"
+                height="12"
+                aria-hidden="true"
+              >
+                <path fill="currentColor" d="M4.2 5.5a.75.75 0 0 1 1.06 0L8 8.24l2.74-2.74a.75.75 0 1 1 1.06 1.06l-3.27 3.27a.75.75 0 0 1-1.06 0L4.2 6.56a.75.75 0 0 1 0-1.06Z" />
+              </svg>
+
               <span
                 class="nn-group-icon"
                 style={scopeNode?.customColor ? `color: ${scopeNode.customColor}` : ""}
@@ -510,16 +575,19 @@
                 </span>
               {/if}
 
-              <svg
-                class="nn-chevron-svg nn-group-chevron"
-                class:is-collapsed={isDirectGroupCollapsed}
-                viewBox="0 0 16 16"
-                width="12"
-                height="12"
-                aria-hidden="true"
-              >
-                <path fill="currentColor" d="M4.2 5.5a.75.75 0 0 1 1.06 0L8 8.24l2.74-2.74a.75.75 0 1 1 1.06 1.06l-3.27 3.27a.75.75 0 0 1-1.06 0L4.2 6.56a.75.75 0 0 1 0-1.06Z" />
-              </svg>
+              {#if store.selection.kind !== "favorites" && (scopeNode || scopeDoc)}
+                <button
+                  type="button"
+                  class="nn-group-action-btn nn-group-new-btn"
+                  title={store.t("newNote")}
+                  aria-label={store.t("newNote")}
+                  onclick={handleCreateNoteInRootGroup}
+                >
+                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                    <path fill="currentColor" d="M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z" />
+                  </svg>
+                </button>
+              {/if}
             </div>
 
             {#if !isDirectGroupCollapsed}

@@ -777,6 +777,17 @@
   color: var(--b3-theme-on-primary, #fff);
 }
 
+.nn-selection-btn.is-danger {
+  color: var(--b3-theme-error, #e53935);
+  border-color: color-mix(in srgb, var(--b3-theme-error, #e53935) 35%, var(--b3-border-color));
+}
+
+.nn-selection-btn.is-danger:hover {
+  background: var(--b3-theme-error, #e53935);
+  border-color: var(--b3-theme-error, #e53935);
+  color: #fff;
+}
+
 .nn-selection-btn svg {
   flex-shrink: 0;
 }
@@ -1238,6 +1249,16 @@
 .nn-group-action-btn:hover {
   background: var(--b3-list-icon-hover);
   color: var(--b3-theme-primary);
+}
+
+.nn-group-new-btn {
+  opacity: 0.55;
+  transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.nn-group-header:hover .nn-group-new-btn,
+.nn-group-new-btn:focus-visible {
+  opacity: 1;
 }
 
 .nn-group-chevron {

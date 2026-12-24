@@ -1,6 +1,6 @@
 # Folio（书页）插件交接文档
 
-**当前版本**：`0.4.14`  
+**当前版本**：`0.4.15`  
 **最低思源版本**：`3.0.0`  
 **插件 ID / 仓库名**：`folio`  
 **Git 仓库**：`git@github.com:xwndo/folio.git`  
@@ -54,7 +54,7 @@ folio/
     │   └── SettingsModal.svelte     # 六分页分组化设置界面（常规 / 外观 / 导航栏 / 列表栏 / 日历与工具 / 关于；底部确定/取消操作栏、文件夹强制指定为文档配置与记录管理）
     └── tests/
         ├── mapper.test.ts           # mapper 纯函数单元测试
-        └── settings.test.ts         # SettingsQueue 同步队列、diffConfigChanges 与转义单元测试（共 99 条单测）
+        └── settings.test.ts         # SettingsQueue 同步队列、diffConfigChanges 与转义单元测试（共 101 条单测）
 ```
 
 ---
@@ -116,7 +116,7 @@ npm run link -- --target "你的思源工作空间路径"    # 本地目录软�
 **已完成项**：
 1. **`plugin.json` 作者与仓库信息**：`"author"` 已设为 `"xwndo"`，`"url"` 已指向 `https://github.com/xwndo/folio`。
 2. **图标与预览图资源**：`icon.png`（设计稿）与 `preview.png` 已就绪，`vite.config.ts` 已配置 `viteStaticCopy` 拷贝两者及三份 `README*.md`。
-3. **Git 仓库与自动发布流程**：`folio/` 已作为独立仓库推送至 `git@github.com:xwndo/folio.git`，`.github/workflows/release.yml` 已支持推送 `v*` Tag 自动校验、测试、打包并发布（当前已至 `v0.4.14`）。
+3. **Git 仓库与自动发布流程**：`folio/` 已作为独立仓库推送至 `git@github.com:xwndo/folio.git`，`.github/workflows/release.yml` 已支持推送 `v*` Tag 自动校验、测试、打包并发布（当前已至 `v0.4.15`）。
 
 **每次发版核对清单**：
 1. 同步更新 `package.json`、`package-lock.json`、`plugin.json`、`RELEASE_NOTES.md`、`README*.md` 版本徽章与本文档顶部版本号。
@@ -134,6 +134,13 @@ npm run link -- --target "你的思源工作空间路径"    # 本地目录软�
 ---
 
 ## 六、最近交接记录
+
+### v0.4.15（2026-12-24）
+- **分组标题栏交互优化**：`NoteGroupSection` 与 `NoteListPane` 根分组的折叠箭头移至最左侧，右侧新增 `+`「新建文档」按钮直接向当前分组/子文件夹内新建文档（若目标分组折叠则自动展开）。
+- **新建文档不扰动导航树与根目录定位**：`createNote` 仅在 `markAsFolder === true` 时展开左侧目录树，新建普通文档保持导航树折叠态不变；`openFolderNodeContextMenu` 显式限定顶层笔记本右键新建文档落在该笔记本根目录，列表栏顶部「新建文档」按钮维持原有逻辑。
+- **多选批量删除与 `Delete` 键支持**：新增 `filterTopLevelDeleteDocs`、`deleteDocuments` 与 `promptDeleteDocs`，在多选工具栏与右键菜单新增批量删除入口，列表栏与目录树支持 `Delete` 键删除并保留二次确认弹窗。
+- **遵循思源新建文档排序位置**：新增 `computeInsertedDocOrder`，新建笔记与文件夹时读取 `window.siyuan.config.fileTree.createDocAtTop` 并更新同级 `docOrder`，自定义排序下精准置顶或置底，修复新建文件夹插在中间的问题。
+- **验证基线**：`npm run check` 0 errors / 0 warnings；`npm run test` 2 个测试文件共 101 条全部通过；`npm run package` 构建并生成 `package.zip` 通过。
 
 ### v0.4.14（2026-12-22）
 - **目录文档列表展示**：在 `fetchDocMetaBatchViaSql` 中新增分批（200 条/批）非空块检测并在 `NavigatorStore` 接入 `hasContentCache`；当目录自身文档包含正文数据时，在多级分组、日期分组与平铺视图的列表顶部展示该目录自身并带有「目录文档」前缀徽标。

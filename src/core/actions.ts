@@ -33,7 +33,12 @@ export function scrollChildIntoView(
     container.scrollTop = clampedTop;
   }
 }
-import { FOLDER_COLOR_SWATCHES, resolveNativeMenuItems, shouldOpenNativeContextMenu } from "./mapper";
+import {
+  filterTopLevelDeleteDocs,
+  FOLDER_COLOR_SWATCHES,
+  resolveNativeMenuItems,
+  shouldOpenNativeContextMenu,
+} from "./mapper";
 import type { NavigatorStore } from "./store.svelte";
 import type {
   DocItem,
@@ -77,8 +82,12 @@ export function promptCreateFolder(
   });
 }
 
-export function promptDeleteDoc(store: NavigatorStore, doc: DocItem): void {
-  if (!store.config.confirmBeforeDelete) {
+export function promptDeleteDoc(
+  store: NavigatorStore,
+  doc: DocItem,
+  forceConfirm = false
+): void {
+  if (!forceConfirm && !store.config.confirmBeforeDelete) {
     void store.deleteDocument(doc);
     return;
   }
@@ -87,6 +96,37 @@ export function promptDeleteDoc(store: NavigatorStore, doc: DocItem): void {
     escapeHtml(store.t("confirmDeleteDesc", { title: doc.title || store.t("untitledNote") })),
     () => {
       void store.deleteDocument(doc);
+    },
+    undefined,
+    true
+  );
+}
+
+export function promptDeleteDocs(
+  store: NavigatorStore,
+  docs: DocItem[],
+  forceConfirm = false
+): void {
+  const targets = filterTopLevelDeleteDocs(docs);
+  if (targets.length === 0) return;
+  if (targets.length === 1) {
+    promptDeleteDoc(store, targets[0], forceConfirm);
+    return;
+  }
+  if (!forceConfirm && !store.config.confirmBeforeDelete) {
+    void store.deleteDocuments(targets);
+    return;
+  }
+  const previewNames = targets
+    .slice(0, 3)
+    .map((d) => `「${d.title || store.t("untitledNote")}」`)
+    .join("、");
+  const titles = targets.length > 3 ? `${previewNames}…` : previewNames;
+  confirm(
+    store.t("confirmBatchDeleteTitle"),
+    escapeHtml(store.t("confirmBatchDeleteDesc", { count: targets.length, titles })),
+    () => {
+      void store.deleteDocuments(targets);
     },
     undefined,
     true
@@ -200,6 +240,12 @@ export function openDocContextMenu(
       click: () => openMoveToFolderDialog(store),
     });
     menu.addItem({
+      icon: "iconTrashcan",
+      label: store.t("batchDeleteDocs", { count: store.selectedDocCount }),
+      warning: true,
+      click: () => promptDeleteDocs(store, store.getSelectedDocs()),
+    });
+    menu.addItem({
       icon: "iconClose",
       label: store.t("clearSelection"),
       click: () => store.clearDocSelection(),
@@ -281,7 +327,10 @@ export function openDocContextMenu(
     icon: "iconTrashcan",
     label: store.t("delete"),
     warning: true,
-    click: () => promptDeleteDoc(store, doc),
+    click: () =>
+      store.selectedDocCount > 1 && store.isDocSelected(doc.id)
+        ? promptDeleteDocs(store, store.getSelectedDocs())
+        : promptDeleteDoc(store, doc),
   });
 
   menu.addSeparator();
@@ -320,7 +369,12 @@ export function openFolderNodeContextMenu(
   }
 
   const menu = new Menu("nn-folder-context-menu");
-  const parentDoc = node.docId ? store.treeData.docById.get(node.docId) : undefined;
+  const parentDoc =
+    node.kind === "notebook"
+      ? undefined
+      : node.docId
+        ? store.treeData.docById.get(node.docId)
+        : undefined;
   const target = { notebookId: node.notebookId, parentDoc };
 
   menu.addItem({

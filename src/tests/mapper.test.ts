@@ -8,6 +8,7 @@ import {
   buildOptimisticMoveRows,
   buildTagTree,
   clampSwipeDelta,
+  computeInsertedDocOrder,
   computeSinglePaneProgress,
   countTextStats,
   decideSwipeTarget,
@@ -18,6 +19,7 @@ import {
   filterBatchMoveIds,
   filterNotebookRootDocs,
   filterOutDeletedRows,
+  filterTopLevelDeleteDocs,
   findIncompleteSqlNotebooks,
   flattenVisibleGroupedNotes,
   formatRelativeTime,
@@ -2149,5 +2151,60 @@ describe("doc selection scope", () => {
       "20260101120001-parent1",
       "20260101120002-subleaf",
     ]);
+  });
+});
+
+describe("filterTopLevelDeleteDocs & computeInsertedDocOrder", () => {
+  it("deduplicates and skips descendants whose ancestor is also deleted", () => {
+    const docs = buildDocItems([
+      {
+        id: "20260101120000-parent1",
+        box: "nb-1",
+        path: "/20260101120000-parent1.sy",
+        hpath: "/Parent",
+        content: "Parent",
+        created: "20260101120000",
+        updated: "20260101120000",
+      },
+      {
+        id: "20260101120001-child01",
+        box: "nb-1",
+        path: "/20260101120000-parent1/20260101120001-child01.sy",
+        hpath: "/Parent/Child",
+        content: "Child",
+        created: "20260101120001",
+        updated: "20260101120001",
+      },
+      {
+        id: "20260101120002-other01",
+        box: "nb-1",
+        path: "/20260101120002-other01.sy",
+        hpath: "/Other",
+        content: "Other",
+        created: "20260101120002",
+        updated: "20260101120002",
+      },
+    ]);
+    const result = filterTopLevelDeleteDocs([docs[0], docs[1], docs[0], docs[2]]);
+    expect(result.map((d) => d.id)).toEqual([
+      "20260101120000-parent1",
+      "20260101120002-other01",
+    ]);
+  });
+
+  it("inserts new doc at top or bottom while preserving unrelated docOrder entries", () => {
+    const existing = { other: 7, a: 0, b: 1 };
+    expect(computeInsertedDocOrder(existing, ["a", "b"], "newDoc", true)).toEqual({
+      other: 7,
+      newDoc: 0,
+      a: 1,
+      b: 2,
+    });
+    expect(computeInsertedDocOrder(existing, ["a", "b"], "newDoc", false)).toEqual({
+      other: 7,
+      a: 0,
+      b: 1,
+      newDoc: 2,
+    });
   });
 });

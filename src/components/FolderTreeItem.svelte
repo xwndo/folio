@@ -2,7 +2,7 @@
   import Self from "./FolderTreeItem.svelte";
   import DocIconGlyph from "./DocIconGlyph.svelte";
   import IconEffect from "./IconEffect.svelte";
-  import { openDocContextMenu, openFolderNodeContextMenu } from "../core/actions";
+  import { openDocContextMenu, openFolderNodeContextMenu, promptDeleteDoc } from "../core/actions";
   import { getNotebookTreeEntries } from "../core/mapper";
   import { UNIFORM_FOLDER_ICON_STYLES } from "../core/toolbarIcons";
   import type { NavigatorStore } from "../core/store.svelte";
@@ -377,6 +377,10 @@
       } else if (e.key === "ArrowLeft" && hasChildren && !isCollapsed) {
         e.preventDefault();
         store.toggleCollapse(node.nodeId);
+      } else if (e.key === "Delete" && node.kind === "folder" && node.docId) {
+        e.preventDefault();
+        const folderDoc = store.treeData.docById.get(node.docId);
+        if (folderDoc) promptDeleteDoc(store, folderDoc, true);
       }
     }}
   >
@@ -476,6 +480,9 @@
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
                 handleSelectDoc(doc, e.ctrlKey || e.metaKey);
+              } else if (e.key === "Delete") {
+                e.preventDefault();
+                promptDeleteDoc(store, doc, true);
               }
             }}
           >

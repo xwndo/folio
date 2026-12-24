@@ -68,6 +68,17 @@
     store.openDoc(group.folder.id);
   }
 
+  function handleCreateNoteInGroup(event: MouseEvent) {
+    event.stopPropagation();
+    const target = isNotebookGroup
+      ? { notebookId: group.folder.notebookId }
+      : { notebookId: group.folder.notebookId, parentDoc: group.folder };
+    if (store.isListGroupCollapsed(group.folder.id)) {
+      store.toggleListGroupCollapse(group.folder.id);
+    }
+    void store.createNote(undefined, target, false);
+  }
+
   function handleContextMenu(event: MouseEvent) {
     openFolderNodeContextMenu(store, toFolderNode(), event);
   }
@@ -139,6 +150,17 @@
       }
     }}
   >
+    <svg
+      class="nn-chevron-svg nn-group-chevron"
+      class:is-collapsed={isCollapsed}
+      viewBox="0 0 16 16"
+      width="12"
+      height="12"
+      aria-hidden="true"
+    >
+      <path fill="currentColor" d="M4.2 5.5a.75.75 0 0 1 1.06 0L8 8.24l2.74-2.74a.75.75 0 1 1 1.06 1.06l-3.27 3.27a.75.75 0 0 1-1.06 0L4.2 6.56a.75.75 0 0 1 0-1.06Z" />
+    </svg>
+
     <span
       class="nn-group-icon"
       style={group.folder.customColor ? `color: ${group.folder.customColor}` : ""}
@@ -194,16 +216,17 @@
       </button>
     </span>
 
-    <svg
-      class="nn-chevron-svg nn-group-chevron"
-      class:is-collapsed={isCollapsed}
-      viewBox="0 0 16 16"
-      width="12"
-      height="12"
-      aria-hidden="true"
+    <button
+      type="button"
+      class="nn-group-action-btn nn-group-new-btn"
+      title={store.t("newNote")}
+      aria-label={store.t("newNote")}
+      onclick={handleCreateNoteInGroup}
     >
-      <path fill="currentColor" d="M4.2 5.5a.75.75 0 0 1 1.06 0L8 8.24l2.74-2.74a.75.75 0 1 1 1.06 1.06l-3.27 3.27a.75.75 0 0 1-1.06 0L4.2 6.56a.75.75 0 0 1 0-1.06Z" />
-    </svg>
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+        <path fill="currentColor" d="M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z" />
+      </svg>
+    </button>
   </div>
 
   {#if !isCollapsed}

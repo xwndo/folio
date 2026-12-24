@@ -335,5 +335,10 @@
   "forcedDocInvalidInput": "Enter a valid SiYuan document ID or pick a folder below",
   "folderDocPrefix": "Folder Doc",
   "settingShowNotebookDocsInTree": "Show Root Notebook Documents in Tree",
-  "settingShowNotebookDocsInTreeDesc": "Show direct documents of top-level notebooks as document items in the folder tree. Subfolders remain unchanged."
+  "settingShowNotebookDocsInTreeDesc": "Show direct documents of top-level notebooks as document items in the folder tree. Subfolders remain unchanged.",
+  "deleteSelected": "Delete",
+  "batchDeleteDocs": "Delete {count} selected docs",
+  "confirmBatchDeleteTitle": "Delete Selected Documents",
+  "confirmBatchDeleteDesc": "Are you sure you want to delete {count} selected documents ({titles}) and their sub-documents?",
+  "batchDeleteSuccess": "Deleted {count} documents"
 }

@@ -1229,6 +1229,38 @@ export function escapeSqlString(input: string): string {
   return input.replace(/'/g, "''");
 }
 
+export function filterTopLevelDeleteDocs(docs: DocItem[]): DocItem[] {
+  const unique: DocItem[] = [];
+  const seen = new Set<string>();
+  for (const doc of docs) {
+    if (!doc || !doc.id || seen.has(doc.id)) continue;
+    seen.add(doc.id);
+    unique.push(doc);
+  }
+  return unique.filter((doc) => !doc.ancestorIds.some((ancId) => seen.has(ancId)));
+}
+
+export function computeInsertedDocOrder(
+  existingDocOrder: Record<string, number>,
+  siblingIdsInCurrentOrder: string[],
+  newDocId: string,
+  insertAtTop: boolean
+): Record<string, number> {
+  const seen = new Set<string>();
+  const cleanSiblings: string[] = [];
+  for (const id of siblingIdsInCurrentOrder) {
+    if (!id || id === newDocId || seen.has(id)) continue;
+    seen.add(id);
+    cleanSiblings.push(id);
+  }
+  const ordered = insertAtTop ? [newDocId, ...cleanSiblings] : [...cleanSiblings, newDocId];
+  const next: Record<string, number> = { ...existingDocOrder };
+  ordered.forEach((id, index) => {
+    next[id] = index;
+  });
+  return next;
+}
+
 export function filterOutDeletedRows(
   rows: RawDocRow[],
   deletedIds: Set<string>

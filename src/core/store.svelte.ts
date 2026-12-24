@@ -27,10 +27,12 @@ import {
   buildDocItems,
   buildHybridTree,
   buildTagTree,
+  computeInsertedDocOrder,
   extractSiyuanDocId,
   filterBatchMoveIds,
   filterNotebookRootDocs,
   filterOutDeletedRows,
+  filterTopLevelDeleteDocs,
   findIncompleteSqlNotebooks,
   flattenVisibleGroupedNotes,
   getDateActivityMap,
@@ -1944,6 +1946,15 @@ export class NavigatorStore {
     return firstNb ? { notebookId: firstNb.id } : null;
   }
 
+  private isCreateDocAtTop(): boolean {
+    const ft = (
+      window as unknown as {
+        siyuan?: { config?: { fileTree?: { createDocAtTop?: boolean } } };
+      }
+    ).siyuan?.config?.fileTree;
+    return Boolean(ft?.createDocAtTop);
+  }
+
   async createNote(
     title?: string,
     explicitTarget?: { notebookId: string; parentDoc?: DocItem },
@@ -1958,7 +1969,9 @@ export class NavigatorStore {
     const baseTitle =
       (title ?? "").trim() ||
       (markAsFolder ? this.t("newFolderDefaultName") : this.t("newNoteDefaultName"));
-    const parentHpath = target.parentDoc ? target.parentDoc.hpath.replace(/\/+$/, "") : "";
+    const rawParentHpath = target.parentDoc ? target.parentDoc.hpath.replace(/\/+$/, "") : "";
+    const parentHpath =
+      rawParentHpath && !rawParentHpath.startsWith("/") ? `/${rawParentHpath}` : rawParentHpath;
     const targetHpath = `${parentHpath}/${baseTitle}`;
 
     try {
@@ -1968,6 +1981,33 @@ export class NavigatorStore {
         "",
         target.parentDoc?.id
       );
+
+      // Compute sibling order before inserting the optimistic row so newly
+      // created docs/folders land cleanly at top or bottom per SiYuan config.
+      const parentId = target.parentDoc?.id ?? null;
+      const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+      const siblings = this.docs
+        .filter(
+          (d) =>
+            d.notebookId === target.notebookId &&
+            d.parentDocId === parentId &&
+            d.id !== newDocId
+        )
+        .sort((a, b) => {
+          const ao = this.config.docOrder[a.id];
+          const bo = this.config.docOrder[b.id];
+          if (ao !== undefined && bo !== undefined) return ao - bo;
+          if (ao !== undefined) return -1;
+          if (bo !== undefined) return 1;
+          return collator.compare(a.title, b.title);
+        });
+      const nextDocOrder = computeInsertedDocOrder(
+        this.config.docOrder,
+        siblings.map((d) => d.id),
+        newDocId,
+        this.isCreateDocAtTop()
+      );
+      this.updateConfig({ docOrder: nextDocOrder });
 
       // Show the new node immediately. A full refresh (SQL + possible file-tree
       // fallback) can take seconds, so it must never be awaited before the tree
@@ -2000,12 +2040,15 @@ export class NavigatorStore {
         expiresAt: Date.now() + 20000,
       });
 
-      // Expand the parent so the freshly inserted node is visible right away.
-      if (target.parentDoc) {
-        this.expandNode(`nb:${target.notebookId}`);
-        this.expandNode(target.parentDoc.id);
-      } else {
-        this.expandNode(`nb:${target.notebookId}`);
+      // Only expand left-tree parent nodes when creating a folder; creating a
+      // regular document must not disturb the navigation tree collapse state.
+      if (markAsFolder) {
+        if (target.parentDoc) {
+          this.expandNode(`nb:${target.notebookId}`);
+          this.expandNode(target.parentDoc.id);
+        } else {
+          this.expandNode(`nb:${target.notebookId}`);
+        }
       }
 
       // Select / open immediately instead of waiting for kernel round-trips.
@@ -2069,6 +2112,12 @@ export class NavigatorStore {
     }
   }
 
+  getSelectedDocs(): DocItem[] {
+    return this.selectedDocIds
+      .map((id) => this.treeData.docById.get(id))
+      .filter((d): d is DocItem => Boolean(d));
+  }
+
   async deleteDocument(doc: DocItem): Promise<boolean> {
     try {
       await removeDoc(doc.notebookId, doc.path);
@@ -2079,6 +2128,36 @@ export class NavigatorStore {
       showMessage(this.t("deleteFailed", { msg }), 5000, "error");
       return false;
     }
+  }
+
+  async deleteDocuments(docs: DocItem[]): Promise<number> {
+    const targets = filterTopLevelDeleteDocs(docs);
+    if (targets.length === 0) return 0;
+
+    const deletedIds: string[] = [];
+    let firstError: string | null = null;
+    for (const doc of targets) {
+      try {
+        await removeDoc(doc.notebookId, doc.path);
+        deletedIds.push(doc.id);
+      } catch (err) {
+        if (!firstError) {
+          firstError = err instanceof Error ? err.message : String(err);
+        }
+      }
+    }
+
+    if (deletedIds.length > 0) {
+      this.clearDocSelection();
+      this.handleExternalRemoveDocs(deletedIds);
+      if (targets.length > 1) {
+        showMessage(this.t("batchDeleteSuccess", { count: deletedIds.length }), 2500, "info");
+      }
+    }
+    if (firstError) {
+      showMessage(this.t("deleteFailed", { msg: firstError }), 5000, "error");
+    }
+    return deletedIds.length;
   }
 
   markDocMetaDirty(docId?: string | null): void {
