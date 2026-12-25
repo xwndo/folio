@@ -1803,7 +1803,6 @@ export class NavigatorStore {
       | "showPreview"
       | "showDate"
       | "showTags"
-      | "showFolderNoteBanner"
       | "hideNotebookRootDoc"
       | "autoRevealActiveDoc"
       | "showFeatureImage"

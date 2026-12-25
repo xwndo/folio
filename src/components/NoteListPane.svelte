@@ -413,25 +413,6 @@
     </div>
   {/if}
 
-  {#if store.config.showFolderNoteBanner && store.filteredResult.folderNote}
-    {@const folderNote = store.filteredResult.folderNote}
-    <div
-      class="nn-folder-note-banner"
-      class:is-active={store.activeDocId === folderNote.id}
-      role="button"
-      tabindex="0"
-      onclick={() => store.openDoc(folderNote.id)}
-      onkeydown={(e) => e.key === "Enter" && store.openDoc(folderNote.id)}
-      title={store.t("folderNoteHint")}
-    >
-      <span class="nn-folder-note-badge">{store.t("folderNoteLabel")}</span>
-      <span class="nn-folder-note-title">
-        {folderNote.title || store.t("untitledNote")}
-      </span>
-      <span class="nn-folder-note-arrow" aria-hidden="true">→</span>
-    </div>
-  {/if}
-
   <div
     class="nn-list-scroll"
     role="listbox"

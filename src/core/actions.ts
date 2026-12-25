@@ -720,7 +720,6 @@ export function openViewOptionsMenu(
       | "showTaskProgress"
       | "showDate"
       | "showTags"
-      | "showFolderNoteBanner"
       | "autoRevealActiveDoc";
     labelKey: string;
   }> = [
@@ -729,7 +728,6 @@ export function openViewOptionsMenu(
     { key: "showTaskProgress", labelKey: "settingTaskProgress" },
     { key: "showDate", labelKey: "showDate" },
     { key: "showTags", labelKey: "showTags" },
-    { key: "showFolderNoteBanner", labelKey: "showFolderNoteBanner" },
     { key: "autoRevealActiveDoc", labelKey: "autoRevealActiveDoc" },
   ];
 

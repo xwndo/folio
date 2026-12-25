@@ -4,7 +4,7 @@
 
 # Folio (书页) — 3-Pane Folder & Note Navigator for SiYuan Note
 
-[![Release](https://img.shields.io/badge/version-v0.4.15-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
+[![Release](https://img.shields.io/badge/version-v0.4.16-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
 [![License](https://img.shields.io/badge/license-MIT-059669?style=flat-square)](./LICENSE)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.0.0-6366f1?style=flat-square)](https://b3log.org/siyuan/)
 
@@ -73,6 +73,7 @@ While inspired by Notebook Navigator, Folio is built natively for SiYuan Note's 
 
 ## Release Notes
 
+- **v0.4.16** — Remove the duplicate top "Folder Note" banner and its obsolete setting/menu entries, keeping only the unified in-list "Folder Doc" card.
 - **v0.4.15** — Move list group collapse chevrons to the left and add a direct "New Note" button on group/subfolder headers; stop regular note creation from expanding left navigation folders; add multi-select batch delete and `Delete` key support with confirmation dialogs; lock top-level notebook context-menu note creation to notebook root; respect SiYuan's `createDocAtTop` setting for top/bottom insertion under custom sort.
 - **v0.4.14** — Display non-empty folder documents at the top of their note list with a "Folder Doc" prefix; add a Settings toggle (default on) to show top-level notebook direct documents as document rows in the folder tree without changing subfolders; introduce a dedicated document selection scope fixing dual-highlight bugs and showing only the selected document and its subdocuments in the list pane; fix SiYuan's default 64-row SQL limit truncating grouped metadata queries and stale metadata caching after editing/clearing content or manual refresh.
 - **v0.4.13** — Added Confirm / Cancel footer buttons with automatic revert on cancel or close in Settings; added manual "Treat as Document" overrides matched by SiYuan's unique document ID (available from folder context menus and managed with records in Settings).
@@ -81,7 +82,7 @@ While inspired by Notebook Navigator, Folio is built natively for SiYuan Note's 
 - **v0.4.10** — Independent toolbar icon size / gap settings for each pane, a per-pane toolbar height that follows the icon size in Auto mode (or a fixed value), and larger, bolder navigation chevrons with aligned indent guides.
 - **v0.4.9** — All settings pages regrouped into titled cards; a third icon effect (distinct root folder style); Compact as the default view with a compact item height slider and optional text scaling; a Notebook Navigator-style navigation **Appearance** group with row-height-linked text scaling; compact/card naming and menu hierarchy cleanup.
 - **v0.4.8** — Module visibility toggles, drag-to-reorder / move, calendar week + month views with today-only highlight & week/quarter numbers, SiYuan's native icon picker, grouped icon effects with 5 folder styles & a document icon switch, instant document moves, and UI polish.
-- Full changelog: [v0.4.15 Release](https://github.com/xwndo/folio/releases/tag/v0.4.15) · [RELEASE_NOTES.md](./RELEASE_NOTES.md) · [All releases](https://github.com/xwndo/folio/releases)
+- Full changelog: [v0.4.16 Release](https://github.com/xwndo/folio/releases/tag/v0.4.16) · [RELEASE_NOTES.md](./RELEASE_NOTES.md) · [All releases](https://github.com/xwndo/folio/releases)
 
 ---
 

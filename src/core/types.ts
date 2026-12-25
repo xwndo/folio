@@ -295,7 +295,6 @@ export interface NavigatorConfig {
   featureImageSize: FeatureImageSize;
   showDate: boolean;
   showTags: boolean;
-  showFolderNoteBanner: boolean;
   hideNotebookRootDoc: boolean;
   autoRevealActiveDoc: boolean;
   uiScale: number;
@@ -398,7 +397,6 @@ export const DEFAULT_CONFIG: NavigatorConfig = {
   featureImageSize: 64,
   showDate: true,
   showTags: true,
-  showFolderNoteBanner: true,
   hideNotebookRootDoc: true,
   autoRevealActiveDoc: true,
   uiScale: 100,

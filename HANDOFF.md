@@ -1,6 +1,6 @@
 # Folio（书页）插件交接文档
 
-**当前版本**：`0.4.15`  
+**当前版本**：`0.4.16`  
 **最低思源版本**：`3.0.0`  
 **插件 ID / 仓库名**：`folio`  
 **Git 仓库**：`git@github.com:xwndo/folio.git`  
@@ -116,7 +116,7 @@ npm run link -- --target "你的思源工作空间路径"    # 本地目录软�
 **已完成项**：
 1. **`plugin.json` 作者与仓库信息**：`"author"` 已设为 `"xwndo"`，`"url"` 已指向 `https://github.com/xwndo/folio`。
 2. **图标与预览图资源**：`icon.png`（设计稿）与 `preview.png` 已就绪，`vite.config.ts` 已配置 `viteStaticCopy` 拷贝两者及三份 `README*.md`。
-3. **Git 仓库与自动发布流程**：`folio/` 已作为独立仓库推送至 `git@github.com:xwndo/folio.git`，`.github/workflows/release.yml` 已支持推送 `v*` Tag 自动校验、测试、打包并发布（当前已至 `v0.4.15`）。
+3. **Git 仓库与自动发布流程**：`folio/` 已作为独立仓库推送至 `git@github.com:xwndo/folio.git`，`.github/workflows/release.yml` 已支持推送 `v*` Tag 自动校验、测试、打包并发布（当前已至 `v0.4.16`）。
 
 **每次发版核对清单**：
 1. 同步更新 `package.json`、`package-lock.json`、`plugin.json`、`RELEASE_NOTES.md`、`README*.md` 版本徽章与本文档顶部版本号。
@@ -134,6 +134,10 @@ npm run link -- --target "你的思源工作空间路径"    # 本地目录软�
 ---
 
 ## 六、最近交接记录
+
+### v0.4.16（2026-12-25）
+- **移除重复的顶部目录文档横幅**：删除 `NoteListPane.svelte` 顶部的 `.nn-folder-note-banner`（「目录文档正文」横幅）以及 `SettingsModal`、外观菜单、`types.ts`、`store.svelte.ts`、`index.css` 和中英文语言包中的 `showFolderNoteBanner` / `folderNoteLabel` / `folderNoteHint` 冗余配置与样式，统一仅保留列表内「目录文档」卡片；保留 `mapper.ts` / `store.svelte.ts` 中的 `folderNote` 数据链路与左侧/分组标题栏的空目录打开入口，旧配置自动兼容忽略。
+- **验证基线**：`npm run check` 0 errors / 0 warnings；`npm run test` 2 个测试文件共 101 条全部通过；`npm run package` 构建并生成 `package.zip` 通过。
 
 ### v0.4.15（2026-12-24）
 - **分组标题栏交互优化**：`NoteGroupSection` 与 `NoteListPane` 根分组的折叠箭头移至最左侧，右侧新增 `+`「新建文档」按钮直接向当前分组/子文件夹内新建文档（若目标分组折叠则自动展开）。

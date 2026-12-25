@@ -1203,18 +1203,6 @@
 
           <div class="nn-setting-row">
             <div class="nn-setting-info">
-              <div class="nn-setting-title">{store.t("showFolderNoteBanner")}</div>
-            </div>
-            <input
-              type="checkbox"
-              class="b3-switch"
-              checked={store.config.showFolderNoteBanner}
-              onchange={() => store.toggleViewOption("showFolderNoteBanner")}
-            />
-          </div>
-
-          <div class="nn-setting-row">
-            <div class="nn-setting-info">
               <div class="nn-setting-title">{store.t("settingTaskProgress")}</div>
             </div>
             <input

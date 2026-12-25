@@ -4,7 +4,7 @@
 
 # 书页（Folio）— 思源笔记三分栏文件树与文档导航插件
 
-[![Release](https://img.shields.io/badge/version-v0.4.15-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
+[![Release](https://img.shields.io/badge/version-v0.4.16-1a73e8?style=flat-square)](https://github.com/xwndo/folio/releases)
 [![License](https://img.shields.io/badge/license-MIT-059669?style=flat-square)](./LICENSE)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.0.0-6366f1?style=flat-square)](https://b3log.org/siyuan/)
 
@@ -73,6 +73,7 @@
 
 ## 更新日志
 
+- **v0.4.16** — 移除列表栏顶部重复的「目录文档正文」横幅及其冗余设置/菜单项，统一仅保留列表内「目录文档」卡片展示。
 - **v0.4.15** — 列表栏分组/子文件夹标题栏收起箭头移至最左并新增「新建文档」快捷按钮；修复新建普通文档时自动展开左侧导航栏目录的问题；新增多选批量删除（工具栏 + 右键菜单）与 `Delete` 键删除（均保留二次确认弹窗）；顶层笔记本右键新建文档固定落在根目录；新建文档与文件夹插入顺序遵循思源 `createDocAtTop` 配置（置顶或置底，不再插在中间）。
 - **v0.4.14** — 含正文的目录文档自动在下方列表顶部显示并标注「目录文档」前缀；设置页新增「在目录树内显示主目录下的文档」（默认开启，仅作用于顶层笔记本，下级子目录不变）；新增独立文档选中作用域，修复双高亮问题并在选中文档时右侧列表仅展示该文档及其子文档；修复 SQL 聚合查询默认 64 行截断导致部分目录文档与字数统计遗漏的问题，以及编辑/清空正文与手动刷新时元数据缓存滞留的问题。
 - **v0.4.13** — 设置页新增底部「确定 / 取消」操作栏与关闭自动回滚机制；支持按思源唯一文档 ID 将指定文件夹识别为普通文档（支持目录右键快捷操作，及在设置页搜索/粘贴 ID 添加并查看管理已指定记录）。
@@ -81,7 +82,7 @@
 - **v0.4.10** — 导航栏 / 列表栏各自独立的工具栏图标大小与间距设置、随图标大小联动（或手动指定）的工具栏高度、目录箭头放大加粗并同步缩进引导线。
 - **v0.4.9** — 全设置页分组化；新增「主文件夹区分」图标效果；紧凑视图改为默认并新增精简项目高度与文字缩放；导航栏外观重做并新增「随行高调整文字大小」；紧凑 / 卡片命名与菜单层级调整。
 - **v0.4.8** — 导航栏模块显隐、拖拽排序与跨目录移动、日历周视图与月视图双模式（仅今天高亮、可选周号 / 季号）、接入思源原生图标面板、外观页分组式图标效果（5 种文件夹样式 + 文档图标开关）、移动文档乐观更新、图标尺寸与间距等细节优化。
-- 完整说明：[v0.4.15 Release](https://github.com/xwndo/folio/releases/tag/v0.4.15) · [RELEASE_NOTES.md](./RELEASE_NOTES.md) · [全部版本](https://github.com/xwndo/folio/releases)
+- 完整说明：[v0.4.16 Release](https://github.com/xwndo/folio/releases/tag/v0.4.16) · [RELEASE_NOTES.md](./RELEASE_NOTES.md) · [全部版本](https://github.com/xwndo/folio/releases)
 
 ---
 

@@ -555,39 +555,6 @@
   color: var(--b3-theme-on-background);
 }
 
-.nn-folder-note-banner {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 8px 2px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: var(--b3-theme-surface);
-  border: 1px solid var(--b3-border-color);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: border-color 0.12s ease, background-color 0.12s ease;
-}
-
-.nn-folder-note-banner:hover {
-  background: var(--b3-list-hover);
-}
-
-.nn-folder-note-banner.is-active {
-  border-color: var(--b3-theme-primary);
-  background: var(--b3-theme-primary-lightest);
-}
-
-.nn-folder-note-badge {
-  font-size: calc(var(--nn-list-font-size, 13px) - 2.5px);
-  font-weight: 600;
-  color: var(--b3-theme-primary);
-  background: var(--b3-theme-primary-lightest);
-  padding: 1px 6px;
-  border-radius: 4px;
-  flex-shrink: 0;
-}
-
 .nn-folder-doc-badge {
   display: inline-flex;
   align-items: center;
@@ -608,21 +575,6 @@
   line-height: 1.45;
 }
 
-.nn-folder-note-title {
-  flex: 1;
-  min-width: 0;
-  font-size: calc(var(--nn-list-font-size, 13px) - 0.5px);
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.nn-folder-note-arrow {
-  font-size: calc(var(--nn-list-font-size, 13px) - 1px);
-  color: var(--b3-theme-on-surface-light);
-}
-
 /* Note list & cards */
 .nn-list-scroll {
   flex: 1;
@@ -637,8 +589,7 @@
   line-height: var(--nn-list-line-height, 1.4);
 }
 
-.nn-list-scroll .nn-emoji-icon,
-.nn-folder-note-banner .nn-emoji-icon {
+.nn-list-scroll .nn-emoji-icon {
   font-size: var(--nn-list-font-size, 13px);
 }
 
