@@ -1621,8 +1621,10 @@ export function resolveNativeMenuItems(
 }
 
 /**
- * Drop invalid members of a batch move: the target itself, its ancestors, and
- * any source that is a descendant of the target (which would nest it into itself).
+ * Drop invalid members of a batch move: the target itself and its ancestors
+ * (which would nest a folder into itself or one of its descendants).
+ * Descendants of the target stay allowed so they can be promoted up into an
+ * ancestor folder or reordered next to a parent.
  */
 export function filterBatchMoveIds(
   sourceIds: string[],
@@ -1633,11 +1635,133 @@ export function filterBatchMoveIds(
   if (!targetId) return unique;
   const targetAncestors = ancestorsByDocId.get(targetId) ?? [];
   const blocked = new Set([targetId, ...targetAncestors]);
-  return unique.filter((id) => {
-    if (blocked.has(id)) return false;
-    const sourceAncestors = ancestorsByDocId.get(id) ?? [];
-    return !sourceAncestors.includes(targetId);
+  return unique.filter((id) => !blocked.has(id));
+}
+
+export interface TreeDragDocInfo {
+  id: string;
+  notebookId: string;
+  parentDocId: string | null;
+  ancestorIds: string[];
+}
+
+export type TreeDropAction = "before" | "after" | "into" | null;
+
+export function resolveTreeDropAction(params: {
+  dragKind: "notebook" | "doc";
+  sourceNotebookId?: string;
+  sourceDocs?: ReadonlyArray<TreeDragDocInfo>;
+  targetKind: "notebook" | "folder" | "doc";
+  targetNotebookId: string;
+  targetDoc?: TreeDragDocInfo;
+  pointerRatio: number;
+}): TreeDropAction {
+  const {
+    dragKind,
+    sourceNotebookId,
+    sourceDocs,
+    targetKind,
+    targetNotebookId,
+    targetDoc,
+    pointerRatio,
+  } = params;
+
+  if (dragKind === "notebook") {
+    if (targetKind !== "notebook" || !sourceNotebookId || sourceNotebookId === targetNotebookId) {
+      return null;
+    }
+    return pointerRatio < 0.5 ? "before" : "after";
+  }
+
+  if (!sourceDocs || sourceDocs.length === 0) return null;
+
+  if (targetKind === "notebook") {
+    const canIntoRoot = sourceDocs.some(
+      (s) => s.notebookId !== targetNotebookId || s.parentDocId !== null
+    );
+    return canIntoRoot ? "into" : null;
+  }
+
+  if (!targetDoc) return null;
+
+  const nonCyclic = sourceDocs.filter(
+    (s) => s.id !== targetDoc.id && !targetDoc.ancestorIds.includes(s.id)
+  );
+  if (nonCyclic.length === 0) return null;
+
+  const canInto = nonCyclic.some(
+    (s) => !(s.notebookId === targetDoc.notebookId && s.parentDocId === targetDoc.id)
+  );
+  const canReorder = nonCyclic.length > 0;
+
+  if (canInto && canReorder) {
+    if (pointerRatio < 0.25) return "before";
+    if (pointerRatio > 0.75) return "after";
+    return "into";
+  }
+  if (canInto) return "into";
+  return pointerRatio < 0.5 ? "before" : "after";
+}
+
+export interface TransferTargetEvaluation {
+  allowed: boolean;
+  isCurrentParent: boolean;
+  reason?: "self" | "descendant" | "sameParent";
+}
+
+export function evaluateTransferTarget(
+  sources: ReadonlyArray<TreeDragDocInfo>,
+  target: { notebookId: string; docId?: string; ancestorIds?: string[] },
+  mode: "move" | "copy"
+): TransferTargetEvaluation {
+  const targetParentId = target.docId ?? null;
+  const isCurrentParent =
+    sources.length > 0 &&
+    sources.every(
+      (s) => s.notebookId === target.notebookId && s.parentDocId === targetParentId
+    );
+
+  if (mode === "copy") {
+    return { allowed: true, isCurrentParent };
+  }
+
+  const targetAncestors = target.ancestorIds ?? [];
+  const movable = sources.filter((s) => {
+    if (target.docId && (s.id === target.docId || targetAncestors.includes(s.id))) {
+      return false;
+    }
+    return !(s.notebookId === target.notebookId && s.parentDocId === targetParentId);
   });
+
+  if (movable.length > 0) {
+    return { allowed: true, isCurrentParent };
+  }
+
+  let reason: "self" | "descendant" | "sameParent" = "sameParent";
+  if (target.docId && sources.some((s) => s.id === target.docId)) {
+    reason = "self";
+  } else if (target.docId && sources.some((s) => targetAncestors.includes(s.id))) {
+    reason = "descendant";
+  }
+
+  return { allowed: false, isCurrentParent, reason };
+}
+
+export function resolveTargetChildPath(targetPath: string, fileName: string): string {
+  const cleanName = fileName.replace(/^\/+/, "");
+  if (!targetPath || targetPath === "/") return `/${cleanName}`;
+  const dir = targetPath.replace(/\.sy$/i, "").replace(/\/+$/, "");
+  return `${dir}/${cleanName}`;
+}
+
+export function bindMenuAction(
+  menu: { close: () => void },
+  action: () => unknown
+): () => void {
+  return () => {
+    menu.close();
+    action();
+  };
 }
 
 export function groupNotesByDate(

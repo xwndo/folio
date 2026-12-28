@@ -3,6 +3,7 @@
   import NoteCard from "./NoteCard.svelte";
   import IconEffect from "./IconEffect.svelte";
   import { openFolderNodeContextMenu } from "../core/actions";
+  import { evaluateTransferTarget } from "../core/mapper";
   import type { NavigatorStore } from "../core/store.svelte";
   import type { DragPayload, FolderNode, NoteFolderGroup } from "../core/types";
 
@@ -86,6 +87,30 @@
   function handleDragOver(event: DragEvent) {
     if (!store.draggingPayload && !event.dataTransfer?.types.includes("application/x-siyuan-nn-doc")) {
       return;
+    }
+    if (store.draggingPayload) {
+      const ids = [
+        store.draggingPayload.docId,
+        ...(Array.isArray(store.draggingPayload.extraDocIds)
+          ? store.draggingPayload.extraDocIds
+          : []),
+      ];
+      const sources = ids
+        .map((id) => store.treeData.docById.get(id))
+        .filter((d): d is NonNullable<typeof d> => Boolean(d));
+      const evaluation = evaluateTransferTarget(
+        sources,
+        {
+          notebookId: group.folder.notebookId,
+          docId: isNotebookGroup ? undefined : group.folder.id,
+          ancestorIds: isNotebookGroup ? [] : group.folder.ancestorIds,
+        },
+        "move"
+      );
+      if (!evaluation.allowed) {
+        isDragOver = false;
+        return;
+      }
     }
     event.preventDefault();
     if (event.dataTransfer) {
@@ -227,6 +252,20 @@
         <path fill="currentColor" d="M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z" />
       </svg>
     </button>
+
+    {#if store.isMobile}
+      <button
+        type="button"
+        class="nn-mobile-more-btn"
+        title={store.t("moreActions")}
+        aria-label={store.t("moreActions")}
+        onclick={handleContextMenu}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path fill="currentColor" d="M8 3.25a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Zm0 3.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Zm0 3.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Z" />
+        </svg>
+      </button>
+    {/if}
   </div>
 
   {#if !isCollapsed}

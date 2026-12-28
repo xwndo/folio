@@ -34,11 +34,13 @@ export function scrollChildIntoView(
   }
 }
 import {
+  bindMenuAction,
   filterTopLevelDeleteDocs,
   FOLDER_COLOR_SWATCHES,
   resolveNativeMenuItems,
   shouldOpenNativeContextMenu,
 } from "./mapper";
+export { bindMenuAction };
 import type { NavigatorStore } from "./store.svelte";
 import type {
   DocItem,
@@ -175,15 +177,35 @@ function openNativeIconPicker(
   });
 }
 
-/** Open a folder picker for the current list multi-selection. */
-export function openMoveToFolderDialog(store: NavigatorStore): void {
-  if (store.selectedDocCount === 0) return;
+function presentMenu(
+  store: NavigatorStore,
+  menu: Menu,
+  position: { x: number; y: number }
+): void {
+  if (store.isMobile && typeof menu.fullscreen === "function") {
+    menu.fullscreen("bottom");
+  } else {
+    menu.open(position);
+  }
+}
+
+/** Open a folder picker to move or copy explicit documents. */
+export function openTransferDialog(
+  store: NavigatorStore,
+  docs: DocItem[],
+  mode: "move" | "copy"
+): void {
+  const uniqueDocs = docs.filter(
+    (doc, idx, arr) => Boolean(doc?.id) && arr.findIndex((item) => item.id === doc.id) === idx
+  );
+  if (uniqueDocs.length === 0) return;
+
   let mounted: Record<string, unknown> | null = null;
   const dialog = new Dialog({
-    title: store.t("moveToFolderTitle"),
+    title: mode === "copy" ? store.t("copyToFolderTitle") : store.t("moveToFolderTitle"),
     content: '<div class="nn-move-dialog-host"></div>',
-    width: store.isMobile ? "92vw" : "420px",
-    height: store.isMobile ? "70vh" : "460px",
+    width: store.isMobile ? "94vw" : "420px",
+    height: store.isMobile ? "76vh" : "480px",
     destroyCallback: () => {
       if (mounted) {
         void unmount(mounted);
@@ -195,9 +217,15 @@ export function openMoveToFolderDialog(store: NavigatorStore): void {
   if (host) {
     mounted = mount(MoveToFolderDialog, {
       target: host,
-      props: { store, onClose: () => dialog.destroy() },
+      props: { store, mode, docs: uniqueDocs, onClose: () => dialog.destroy() },
     });
   }
+}
+
+/** Open a folder picker for the current list multi-selection. */
+export function openMoveToFolderDialog(store: NavigatorStore): void {
+  if (store.selectedDocCount === 0) return;
+  openTransferDialog(store, store.getSelectedDocs(), "move");
 }
 
 /**
@@ -232,23 +260,29 @@ export function openDocContextMenu(
   }
 
   const menu = new Menu("nn-doc-context-menu");
+  const isDocInMultiSelect = store.selectedDocCount > 0 && store.isDocSelected(doc.id);
 
-  if (store.selectedDocCount > 0 && store.isDocSelected(doc.id)) {
+  if (isDocInMultiSelect) {
     menu.addItem({
-      icon: "iconFolder",
+      icon: "iconMove",
       label: store.t("batchMoveToFolder", { count: store.selectedDocCount }),
-      click: () => openMoveToFolderDialog(store),
+      click: bindMenuAction(menu, () => openTransferDialog(store, store.getSelectedDocs(), "move")),
+    });
+    menu.addItem({
+      icon: "iconCopy",
+      label: store.t("batchCopyToFolder", { count: store.selectedDocCount }),
+      click: bindMenuAction(menu, () => openTransferDialog(store, store.getSelectedDocs(), "copy")),
     });
     menu.addItem({
       icon: "iconTrashcan",
       label: store.t("batchDeleteDocs", { count: store.selectedDocCount }),
       warning: true,
-      click: () => promptDeleteDocs(store, store.getSelectedDocs()),
+      click: bindMenuAction(menu, () => promptDeleteDocs(store, store.getSelectedDocs())),
     });
     menu.addItem({
       icon: "iconClose",
       label: store.t("clearSelection"),
-      click: () => store.clearDocSelection(),
+      click: bindMenuAction(menu, () => store.clearDocSelection()),
     });
     menu.addSeparator();
   }
@@ -256,21 +290,23 @@ export function openDocContextMenu(
   menu.addItem({
     icon: "iconFile",
     label: store.t("openInCurrentTab"),
-    click: () => store.openDoc(doc.id, false),
+    click: bindMenuAction(menu, () => store.openDoc(doc.id, false)),
   });
 
-  menu.addItem({
-    icon: "iconSplitLR",
-    label: store.t("openInSplitRight"),
-    click: () => store.openDoc(doc.id, true),
-  });
+  if (!store.isMobile) {
+    menu.addItem({
+      icon: "iconSplitLR",
+      label: store.t("openInSplitRight"),
+      click: bindMenuAction(menu, () => store.openDoc(doc.id, true)),
+    });
+  }
 
   menu.addSeparator();
 
   menu.addItem({
     icon: "iconPin",
     label: doc.isPinned ? store.t("unpinNote") : store.t("pinNote"),
-    click: () => void store.togglePin(doc),
+    click: bindMenuAction(menu, () => void store.togglePin(doc)),
   });
 
   menu.addItem({
@@ -278,28 +314,30 @@ export function openDocContextMenu(
     label: store.isFavorited(doc.id)
       ? store.t("removeFromFavorites")
       : store.t("addToFavorites"),
-    click: () => store.toggleFavorite(doc.id),
+    click: bindMenuAction(menu, () => store.toggleFavorite(doc.id)),
   });
 
   if (store.isForcedDoc(doc.id)) {
     menu.addItem({
       icon: "iconFolder",
       label: store.t("restoreAsFolder"),
-      click: () => store.removeForcedDoc(doc.id, { notify: true }),
+      click: bindMenuAction(menu, () => store.removeForcedDoc(doc.id, { notify: true })),
     });
   } else {
     menu.addItem({
       icon: "iconFolder",
       label: doc.isExplicitFolder ? store.t("unmarkAsFolder") : store.t("markAsFolder"),
-      click: () => void store.toggleFolderFlag(doc),
+      click: bindMenuAction(menu, () => void store.toggleFolderFlag(doc)),
     });
   }
 
   menu.addItem({
     icon: "iconAdd",
     label: store.t("newSubdoc"),
-    click: () =>
-      void store.createNote(undefined, { notebookId: doc.notebookId, parentDoc: doc }, false),
+    click: bindMenuAction(
+      menu,
+      () => void store.createNote(undefined, { notebookId: doc.notebookId, parentDoc: doc }, false)
+    ),
   });
 
   menu.addSeparator();
@@ -307,30 +345,44 @@ export function openDocContextMenu(
   menu.addItem({
     icon: "iconEmoji",
     label: store.t("changeDocIcon"),
-    click: () => {
-      menu.close();
+    click: bindMenuAction(menu, () =>
       openNativeIconPicker(
         store,
         { x: event.clientX, y: event.clientY },
         { kind: "doc", docId: doc.id, notebookId: doc.notebookId }
-      );
-    },
+      )
+    ),
   });
+
+  if (!isDocInMultiSelect) {
+    menu.addItem({
+      icon: "iconMove",
+      label: store.t("moveToFolder"),
+      click: bindMenuAction(menu, () => openTransferDialog(store, [doc], "move")),
+    });
+
+    menu.addItem({
+      icon: "iconCopy",
+      label: store.t("copyToFolder"),
+      click: bindMenuAction(menu, () => openTransferDialog(store, [doc], "copy")),
+    });
+  }
 
   menu.addItem({
     icon: "iconEdit",
     label: store.t("rename"),
-    click: () => promptRenameDoc(store, doc),
+    click: bindMenuAction(menu, () => promptRenameDoc(store, doc)),
   });
 
   menu.addItem({
     icon: "iconTrashcan",
     label: store.t("delete"),
     warning: true,
-    click: () =>
+    click: bindMenuAction(menu, () =>
       store.selectedDocCount > 1 && store.isDocSelected(doc.id)
         ? promptDeleteDocs(store, store.getSelectedDocs())
-        : promptDeleteDoc(store, doc),
+        : promptDeleteDoc(store, doc)
+    ),
   });
 
   menu.addSeparator();
@@ -338,16 +390,16 @@ export function openDocContextMenu(
   menu.addItem({
     icon: "iconMore",
     label: store.t("nativeDocTreeMenu"),
-    accelerator: store.t("nativeMenuShortcut"),
-    click: () => {
+    accelerator: store.isMobile ? undefined : store.t("nativeMenuShortcut"),
+    click: bindMenuAction(menu, () =>
       openNativeDocTreeMenu(
         { x: event.clientX, y: event.clientY },
         resolveNativeMenuItems(doc.id, doc.notebookId, store.selectedDocIds, store.treeData.docById)
-      );
-    },
+      )
+    ),
   });
 
-  menu.open({ x: event.clientX, y: event.clientY });
+  presentMenu(store, menu, { x: event.clientX, y: event.clientY });
 }
 
 export function openFolderNodeContextMenu(
@@ -380,13 +432,13 @@ export function openFolderNodeContextMenu(
   menu.addItem({
     icon: "iconAdd",
     label: store.t("newNote"),
-    click: () => void store.createNote(undefined, target, false),
+    click: bindMenuAction(menu, () => void store.createNote(undefined, target, false)),
   });
 
   menu.addItem({
     icon: "iconFolder",
     label: store.t("newFolder"),
-    click: () => promptCreateFolder(store, target),
+    click: bindMenuAction(menu, () => promptCreateFolder(store, target)),
   });
 
   if (parentDoc) {
@@ -395,27 +447,27 @@ export function openFolderNodeContextMenu(
     menu.addItem({
       icon: "iconFile",
       label: store.t("openFolderNote"),
-      click: () => store.openDoc(parentDoc.id, false),
+      click: bindMenuAction(menu, () => store.openDoc(parentDoc.id, false)),
     });
 
     menu.addItem({
       icon: "iconPin",
       label: parentDoc.isPinned ? store.t("unpinNote") : store.t("pinNote"),
-      click: () => void store.togglePin(parentDoc),
+      click: bindMenuAction(menu, () => void store.togglePin(parentDoc)),
     });
 
     if (parentDoc.isExplicitFolder) {
       menu.addItem({
         icon: "iconFolder",
         label: store.t("unmarkAsFolder"),
-        click: () => void store.toggleFolderFlag(parentDoc),
+        click: bindMenuAction(menu, () => void store.toggleFolderFlag(parentDoc)),
       });
     }
 
     menu.addItem({
       icon: "iconFile",
       label: store.t("treatAsDocument"),
-      click: () => store.addForcedDoc(parentDoc.id, { notify: true }),
+      click: bindMenuAction(menu, () => store.addForcedDoc(parentDoc.id, { notify: true })),
     });
 
     menu.addItem({
@@ -427,7 +479,7 @@ export function openFolderNodeContextMenu(
           label: swatch.name,
           iconHTML: `<span class="nn-menu-swatch" style="background:${swatch.hex}"></span>`,
           checked: parentDoc.customColor === swatch.hex,
-          click: () => void store.setFolderColor(parentDoc, swatch.hex),
+          click: bindMenuAction(menu, () => void store.setFolderColor(parentDoc, swatch.hex)),
         })),
         {
           type: "separator" as const,
@@ -435,7 +487,7 @@ export function openFolderNodeContextMenu(
         {
           label: store.t("clearColor"),
           checked: !parentDoc.customColor,
-          click: () => void store.setFolderColor(parentDoc, ""),
+          click: bindMenuAction(menu, () => void store.setFolderColor(parentDoc, "")),
         },
       ],
     });
@@ -443,16 +495,28 @@ export function openFolderNodeContextMenu(
     menu.addSeparator();
 
     menu.addItem({
+      icon: "iconMove",
+      label: store.t("moveToFolder"),
+      click: bindMenuAction(menu, () => openTransferDialog(store, [parentDoc], "move")),
+    });
+
+    menu.addItem({
+      icon: "iconCopy",
+      label: store.t("copyToFolder"),
+      click: bindMenuAction(menu, () => openTransferDialog(store, [parentDoc], "copy")),
+    });
+
+    menu.addItem({
       icon: "iconEdit",
       label: store.t("rename"),
-      click: () => promptRenameDoc(store, parentDoc),
+      click: bindMenuAction(menu, () => promptRenameDoc(store, parentDoc)),
     });
 
     menu.addItem({
       icon: "iconTrashcan",
       label: store.t("delete"),
       warning: true,
-      click: () => promptDeleteDoc(store, parentDoc),
+      click: bindMenuAction(menu, () => promptDeleteDoc(store, parentDoc)),
     });
   }
 
@@ -470,10 +534,9 @@ export function openFolderNodeContextMenu(
     menu.addItem({
       icon: "iconEmoji",
       label: store.t(node.kind === "notebook" ? "changeNotebookIcon" : "changeDocIcon"),
-      click: () => {
-        menu.close();
-        openNativeIconPicker(store, { x: event.clientX, y: event.clientY }, target);
-      },
+      click: bindMenuAction(menu, () =>
+        openNativeIconPicker(store, { x: event.clientX, y: event.clientY }, target)
+      ),
     });
   }
 
@@ -481,29 +544,29 @@ export function openFolderNodeContextMenu(
   menu.addItem({
     icon: "iconFavorite",
     label: favorited ? store.t("removeFromFavorites") : store.t("addToFavorites"),
-    click: () => store.toggleFavorite(node.nodeId),
+    click: bindMenuAction(menu, () => store.toggleFavorite(node.nodeId)),
   });
 
   const hidden = store.isNodeHidden(node.nodeId);
   menu.addItem({
     icon: "iconEyeoff",
     label: hidden ? store.t("unhideItem") : store.t("hideItem"),
-    click: () => store.toggleHideNode(node.nodeId),
+    click: bindMenuAction(menu, () => store.toggleHideNode(node.nodeId)),
   });
 
   menu.addItem({
     icon: "iconMore",
     label: store.t("nativeDocTreeMenu"),
-    accelerator: store.t("nativeMenuShortcut"),
-    click: () => {
+    accelerator: store.isMobile ? undefined : store.t("nativeMenuShortcut"),
+    click: bindMenuAction(menu, () =>
       openNativeDocTreeMenu(
         { x: event.clientX, y: event.clientY },
         [node.docId ? { notebookId: node.notebookId, id: node.docId } : { notebookId: node.notebookId }]
-      );
-    },
+      )
+    ),
   });
 
-  menu.open({ x: event.clientX, y: event.clientY });
+  presentMenu(store, menu, { x: event.clientX, y: event.clientY });
 }
 
 export function promptCreateNotebook(store: NavigatorStore): void {
@@ -563,19 +626,19 @@ export function openNavMoreMenu(
   menu.addItem({
     icon: "iconAdd",
     label: store.t("createNotebook"),
-    click: () => promptCreateNotebook(store),
+    click: bindMenuAction(menu, () => promptCreateNotebook(store)),
   });
 
   menu.addItem({
     icon: "iconUpload",
     label: store.t("importNotebook"),
-    click: () => promptImportNotebook(store),
+    click: bindMenuAction(menu, () => promptImportNotebook(store)),
   });
 
   menu.addItem({
     icon: "iconRefresh",
     label: store.t("rebuildIndex"),
-    click: () => promptRebuildIndex(store),
+    click: bindMenuAction(menu, () => promptRebuildIndex(store)),
   });
 
   const navSortOptions: Array<{ value: NavSortOrder; labelKey: string }> = [
@@ -593,7 +656,7 @@ export function openNavMoreMenu(
     submenu: navSortOptions.map((opt) => ({
       label: store.t(opt.labelKey),
       checked: store.config.navSortBy === opt.value,
-      click: () => store.setNavSortBy(opt.value),
+      click: bindMenuAction(menu, () => store.setNavSortBy(opt.value)),
     })),
   });
 
@@ -602,16 +665,16 @@ export function openNavMoreMenu(
   menu.addItem({
     icon: "iconRefresh",
     label: store.t("refresh"),
-    click: () => void store.refresh(false),
+    click: bindMenuAction(menu, () => void store.refresh(false)),
   });
 
   menu.addItem({
     icon: "iconSettings",
     label: store.t("openSettings"),
-    click: () => store.plugin.openSetting(),
+    click: bindMenuAction(menu, () => store.plugin.openSetting()),
   });
 
-  menu.open({ x: rect.left, y: rect.bottom + 4 });
+  presentMenu(store, menu, { x: rect.left, y: rect.bottom + 4 });
 }
 
 export function openSortMenu(
@@ -638,11 +701,11 @@ export function openSortMenu(
     menu.addItem({
       label: store.t(opt.labelKey),
       checked: store.config.sortBy === opt.value,
-      click: () => store.setSortBy(opt.value),
+      click: bindMenuAction(menu, () => store.setSortBy(opt.value)),
     });
   }
 
-  menu.open({ x: rect.left, y: rect.bottom + 4 });
+  presentMenu(store, menu, { x: rect.left, y: rect.bottom + 4 });
 }
 
 /** Indent a menu item so it reads as a child of the preceding readonly group heading. */
@@ -670,14 +733,14 @@ export function openViewOptionsMenu(
     label: store.t("listModeCompact"),
     checked: store.config.listMode === "compact",
     bind: markMenuChild,
-    click: () => store.setListMode("compact"),
+    click: bindMenuAction(menu, () => store.setListMode("compact")),
   });
   menu.addItem({
     icon: "iconList",
     label: store.t("listModeStandard"),
     checked: store.config.listMode === "standard",
     bind: markMenuChild,
-    click: () => store.setListMode("standard"),
+    click: bindMenuAction(menu, () => store.setListMode("standard")),
   });
 
   menu.addSeparator();
@@ -691,19 +754,19 @@ export function openViewOptionsMenu(
     label: store.t("groupingFolder"),
     checked: store.config.noteGrouping === "folder",
     bind: markMenuChild,
-    click: () => store.setNoteGrouping("folder"),
+    click: bindMenuAction(menu, () => store.setNoteGrouping("folder")),
   });
   menu.addItem({
     label: store.t("groupingDate"),
     checked: store.config.noteGrouping === "date",
     bind: markMenuChild,
-    click: () => store.setNoteGrouping("date"),
+    click: bindMenuAction(menu, () => store.setNoteGrouping("date")),
   });
   menu.addItem({
     label: store.t("groupingNone"),
     checked: store.config.noteGrouping === "none",
     bind: markMenuChild,
-    click: () => store.setNoteGrouping("none"),
+    click: bindMenuAction(menu, () => store.setNoteGrouping("none")),
   });
 
   menu.addSeparator();
@@ -736,7 +799,7 @@ export function openViewOptionsMenu(
       label: store.t(item.labelKey),
       checked: store.config[item.key],
       bind: markMenuChild,
-      click: () => store.toggleViewOption(item.key),
+      click: bindMenuAction(menu, () => store.toggleViewOption(item.key)),
     });
   }
 
@@ -745,10 +808,10 @@ export function openViewOptionsMenu(
   menu.addItem({
     icon: "iconSettings",
     label: store.t("openFullSettings"),
-    click: () => store.plugin.openSetting(),
+    click: bindMenuAction(menu, () => store.plugin.openSetting()),
   });
 
-  menu.open({ x: rect.left, y: rect.bottom + 4 });
+  presentMenu(store, menu, { x: rect.left, y: rect.bottom + 4 });
 }
 
 export function openAppearanceMenu(
@@ -774,7 +837,7 @@ export function openAppearanceMenu(
     label: store.t("listModeCompact"),
     checked: effective.mode === "compact",
     bind: markMenuChild,
-    click: () => store.setCurrentAppearancePatch({ mode: "compact" }),
+    click: bindMenuAction(menu, () => store.setCurrentAppearancePatch({ mode: "compact" })),
   });
 
   menu.addItem({
@@ -782,7 +845,7 @@ export function openAppearanceMenu(
     label: store.t("listModeStandard"),
     checked: effective.mode === "standard",
     bind: markMenuChild,
-    click: () => store.setCurrentAppearancePatch({ mode: "standard" }),
+    click: bindMenuAction(menu, () => store.setCurrentAppearancePatch({ mode: "standard" })),
   });
 
   menu.addSeparator();
@@ -801,7 +864,7 @@ export function openAppearanceMenu(
     submenu: ([1, 2, 3] as const).map((rows) => ({
       label: String(rows),
       checked: effective.titleRows === rows,
-      click: () => store.setCurrentAppearancePatch({ titleRows: rows }),
+      click: bindMenuAction(menu, () => store.setCurrentAppearancePatch({ titleRows: rows })),
     })),
   });
 
@@ -819,7 +882,7 @@ export function openAppearanceMenu(
     submenu: (["none", "chars", "words"] as const).map((mode) => ({
       label: textCountLabelMap[mode],
       checked: effective.textCount === mode,
-      click: () => store.setCurrentAppearancePatch({ textCount: mode }),
+      click: bindMenuAction(menu, () => store.setCurrentAppearancePatch({ textCount: mode })),
     })),
   });
 
@@ -837,7 +900,7 @@ export function openAppearanceMenu(
     submenu: (["folder", "date", "none"] as const).map((mode) => ({
       label: groupingLabelMap[mode],
       checked: store.config.noteGrouping === mode,
-      click: () => store.setNoteGrouping(mode),
+      click: bindMenuAction(menu, () => store.setNoteGrouping(mode)),
     })),
   });
 
@@ -846,7 +909,7 @@ export function openAppearanceMenu(
   menu.addItem({
     icon: "iconRefresh",
     label: store.t("resetAppearance"),
-    click: () => store.resetCurrentAppearance(),
+    click: bindMenuAction(menu, () => store.resetCurrentAppearance()),
   });
 
   menu.addSeparator();
@@ -854,8 +917,8 @@ export function openAppearanceMenu(
   menu.addItem({
     icon: "iconSettings",
     label: store.t("openFullSettings"),
-    click: () => store.plugin.openSetting(),
+    click: bindMenuAction(menu, () => store.plugin.openSetting()),
   });
 
-  menu.open({ x: rect.left, y: rect.bottom + 4 });
+  presentMenu(store, menu, { x: rect.left, y: rect.bottom + 4 });
 }

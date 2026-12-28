@@ -337,5 +337,20 @@
   "batchDeleteDocs": "Delete {count} selected docs",
   "confirmBatchDeleteTitle": "Delete Selected Documents",
   "confirmBatchDeleteDesc": "Are you sure you want to delete {count} selected documents ({titles}) and their sub-documents?",
-  "batchDeleteSuccess": "Deleted {count} documents"
+  "batchDeleteSuccess": "Deleted {count} documents",
+  "moveToFolder": "Move to…",
+  "copyToFolder": "Copy to…",
+  "copySelectedToFolder": "Copy to folder…",
+  "batchCopyToFolder": "Copy {count} selected docs to a folder…",
+  "copyToFolderTitle": "Copy to Folder",
+  "copyToCurrentFolder": "Duplicate in current folder",
+  "copySuccess": "Copied \"{title}\"",
+  "batchCopySuccess": "Copied {count} documents",
+  "copyFailed": "Copy failed: {msg}",
+  "transferTargetCurrent": "Current",
+  "transferTargetBlocked": "Unavailable",
+  "transferSingleMoveHint": "Move \"{title}\"",
+  "transferSingleCopyHint": "Copy \"{title}\"",
+  "movingInProgress": "Moving…",
+  "copyingInProgress": "Copying…"
 }

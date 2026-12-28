@@ -1,6 +1,6 @@
 # Folio（书页）插件交接文档
 
-**当前版本**：`0.4.16`  
+**当前版本**：`1.0.0`  
 **最低思源版本**：`3.0.0`  
 **插件 ID / 仓库名**：`folio`  
 **Git 仓库**：`git@github.com:xwndo/folio.git`  
@@ -116,7 +116,7 @@ npm run link -- --target "你的思源工作空间路径"    # 本地目录软�
 **已完成项**：
 1. **`plugin.json` 作者与仓库信息**：`"author"` 已设为 `"xwndo"`，`"url"` 已指向 `https://github.com/xwndo/folio`。
 2. **图标与预览图资源**：`icon.png`（设计稿）与 `preview.png` 已就绪，`vite.config.ts` 已配置 `viteStaticCopy` 拷贝两者及三份 `README*.md`。
-3. **Git 仓库与自动发布流程**：`folio/` 已作为独立仓库推送至 `git@github.com:xwndo/folio.git`，`.github/workflows/release.yml` 已支持推送 `v*` Tag 自动校验、测试、打包并发布（当前已至 `v0.4.16`）。
+3. **Git 仓库与自动发布流程**：`folio/` 已作为独立仓库推送至 `git@github.com:xwndo/folio.git`，`.github/workflows/release.yml` 已支持推送 `v*` Tag 自动校验、测试、打包并发布（当前已至 `v1.0.0`）。
 
 **每次发版核对清单**：
 1. 同步更新 `package.json`、`package-lock.json`、`plugin.json`、`RELEASE_NOTES.md`、`README*.md` 版本徽章与本文档顶部版本号。
@@ -134,6 +134,13 @@ npm run link -- --target "你的思源工作空间路径"    # 本地目录软�
 ---
 
 ## 六、最近交接记录
+
+### v1.0.0（2026-12-28）— 已完成
+- **右键菜单点击后自动关闭**：新增 `bindMenuAction` 包装器统一包裹 `actions.ts` 中 6 个菜单（含子菜单）的全部点击回调，先显式调用 `menu.close()` 并确保不泄露 truthy 返回值（解决 `addForcedDoc` / `removeForcedDoc` 返回 `true` 导致思源内核不关闭菜单的问题）。
+- **目录树跨目录 / 跨笔记本拖拽移动与依赖修复**：新增 `resolveTreeDropAction` 与 `resolveTargetChildPath`，修复同级文档/文件夹无法拖入同级文件夹、顶层笔记本直属文档行无法接收拖入/跨目录拖放、拖动笔记本悬停在文件夹行未拦截、`filterBatchMoveIds` 误拦孙文档向上提升或子文档拖到父目录边缘、`beginLocalMove` 提前重置选区、`finishLocalMove` 兜底路径拼接未去 `.sy`、`validateSelection` 未检查 `box` 变更及 `saveFolderDrop` 忽略 `directDocs` 的问题；拖入折叠节点悬停 600ms 自动展开，跨目录排序后自动展开目标父级。
+- **右键复制 / 移动与双模式弹窗**：在 `siyuan.ts` 新增 `duplicateDoc` 与 `duplicateDocTree`；在 `store.svelte.ts` 新增 `moveSpecificDocsTo` 与 `copyDocsToTarget`（含子树快照递归回退），在右键菜单与列表多选工具栏新增「移动到…」「复制到…」，将 `MoveToFolderDialog.svelte` 升级为移动/复制双模式并引入 `evaluateTransferTarget` 实时标记当前位置与不可移入目标（防循环依赖），复制模式支持一键复制到当前目录。
+- **手机端体验优化**：移动端统一改用 `menu.fullscreen("bottom")` 底部抽屉菜单，隐藏分屏打开与快捷键提示；在目录树、笔记本直属文档、收藏夹子行、分组标题栏和笔记卡片增加 `⋯` 操作按钮，补充防长按选字样式；目标选择弹窗在移动端不自动聚焦搜索框以避免顶起键盘，并放大触控热区。
+- **发布基线**：版本号升至 `1.0.0`，产物输出至 `dist/` 与 `package.zip`；推送 Tag `v1.0.0` 触发 GitHub Actions 自动发布。
 
 ### v0.4.16（2026-12-25）
 - **移除重复的顶部目录文档横幅**：删除 `NoteListPane.svelte` 顶部的 `.nn-folder-note-banner`（「目录文档正文」横幅）以及 `SettingsModal`、外观菜单、`types.ts`、`store.svelte.ts`、`index.css` 和中英文语言包中的 `showFolderNoteBanner` / `folderNoteLabel` / `folderNoteHint` 冗余配置与样式，统一仅保留列表内「目录文档」卡片；保留 `mapper.ts` / `store.svelte.ts` 中的 `folderNote` 数据链路与左侧/分组标题栏的空目录打开入口，旧配置自动兼容忽略。

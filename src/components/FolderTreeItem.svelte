@@ -1,9 +1,14 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import Self from "./FolderTreeItem.svelte";
   import DocIconGlyph from "./DocIconGlyph.svelte";
   import IconEffect from "./IconEffect.svelte";
   import { openDocContextMenu, openFolderNodeContextMenu, promptDeleteDoc } from "../core/actions";
-  import { getNotebookTreeEntries } from "../core/mapper";
+  import {
+    getNotebookTreeEntries,
+    resolveTreeDropAction,
+    type TreeDragDocInfo,
+  } from "../core/mapper";
   import { UNIFORM_FOLDER_ICON_STYLES } from "../core/toolbarIcons";
   import type { NavigatorStore } from "../core/store.svelte";
   import type { DocItem, DragPayload, FolderNode } from "../core/types";
@@ -23,7 +28,19 @@
   let isDragOver = $state(false);
   let dropPosition = $state<"before" | "after" | "into" | null>(null);
   let dragOverDocId = $state<string | null>(null);
-  let dragOverDocPos = $state<"before" | "after" | null>(null);
+  let dragOverDocPos = $state<"before" | "after" | "into" | null>(null);
+  let autoExpandTimer: number | null = null;
+
+  function clearAutoExpand() {
+    if (autoExpandTimer !== null) {
+      window.clearTimeout(autoExpandTimer);
+      autoExpandTimer = null;
+    }
+  }
+
+  onDestroy(() => {
+    clearAutoExpand();
+  });
 
   let isSelected = $derived.by(() => {
     const sel = store.selection;
@@ -130,13 +147,10 @@
     openFolderNodeContextMenu(store, node, event);
   }
 
-  function pointerPosition(event: DragEvent): "before" | "after" | "into" {
+  function pointerRatio(event: DragEvent): number {
     const el = event.currentTarget as HTMLElement;
     const rect = el.getBoundingClientRect();
-    const ratio = (event.clientY - rect.top) / Math.max(1, rect.height);
-    if (ratio < 0.3) return "before";
-    if (ratio > 0.7) return "after";
-    return "into";
+    return (event.clientY - rect.top) / Math.max(1, rect.height);
   }
 
   function isNotebookDrag(event: DragEvent): boolean {
@@ -145,20 +159,15 @@
     );
   }
 
-  function isSameLevelDoc(payload = store.draggingPayload): boolean {
-    if (!payload || !node.docId || (payload.extraDocIds && !Array.isArray(payload.extraDocIds))) return false;
-    const target = store.treeData.docById.get(node.docId);
-    if (!target) return false;
-    // A batch drag only reorders when every selected doc shares the target's parent.
-    const ids = [payload.docId, ...(payload.extraDocIds ?? [])];
-    return ids.every((id) => {
-      const dragged = store.treeData.docById.get(id);
-      return Boolean(
-        dragged &&
-          dragged.notebookId === target.notebookId &&
-          dragged.parentDocId === target.parentDocId
-      );
-    });
+  function getDraggedDocs(payload: DragPayload | null): TreeDragDocInfo[] {
+    if (!payload) return [];
+    const ids = [payload.docId, ...(Array.isArray(payload.extraDocIds) ? payload.extraDocIds : [])];
+    const result: TreeDragDocInfo[] = [];
+    for (const id of ids) {
+      const doc = store.treeData.docById.get(id);
+      if (doc) result.push(doc);
+    }
+    return result;
   }
 
   function handleDragStart(event: DragEvent) {
@@ -166,6 +175,7 @@
     if (node.kind === "notebook") {
       store.draggingNotebookId = node.notebookId;
       event.dataTransfer?.setData(NOTEBOOK_MIME, node.notebookId);
+      event.dataTransfer?.setData("text/plain", node.name);
     } else if (node.docId) {
       const payload: DragPayload = {
         kind: "doc",
@@ -176,56 +186,111 @@
       };
       store.draggingPayload = payload;
       event.dataTransfer?.setData(DOC_MIME, JSON.stringify(payload));
+      event.dataTransfer?.setData("text/plain", node.name);
     }
     if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
   }
 
   function handleDragEnd() {
+    clearAutoExpand();
     store.draggingPayload = null;
     store.draggingNotebookId = null;
   }
 
   function handleDragOver(event: DragEvent) {
-    if (!store.draggingPayload && !store.draggingNotebookId &&
-        !event.dataTransfer?.types.includes(DOC_MIME) &&
-        !event.dataTransfer?.types.includes(NOTEBOOK_MIME)) {
+    const notebookDrag = isNotebookDrag(event);
+    const hasDocMime = Boolean(
+      store.draggingPayload || event.dataTransfer?.types.includes(DOC_MIME)
+    );
+    if (!notebookDrag && !hasDocMime) return;
+
+    const ratio = pointerRatio(event);
+    let action: "before" | "after" | "into" | null = null;
+
+    if (notebookDrag) {
+      action = resolveTreeDropAction({
+        dragKind: "notebook",
+        sourceNotebookId: store.draggingNotebookId ?? undefined,
+        targetKind: node.kind === "notebook" ? "notebook" : "folder",
+        targetNotebookId: node.notebookId,
+        pointerRatio: ratio,
+      });
+    } else if (store.draggingPayload) {
+      const targetDoc =
+        node.kind === "folder" && node.docId
+          ? store.treeData.docById.get(node.docId)
+          : undefined;
+      action = resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: getDraggedDocs(store.draggingPayload),
+        targetKind: node.kind === "notebook" ? "notebook" : "folder",
+        targetNotebookId: node.notebookId,
+        targetDoc,
+        pointerRatio: ratio,
+      });
+    } else {
+      action = "into";
+    }
+
+    if (!action) {
+      isDragOver = false;
+      dropPosition = null;
+      clearAutoExpand();
       return;
     }
+
     event.preventDefault();
+    event.stopPropagation();
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = "move";
     }
-    const pos = pointerPosition(event);
-    dropPosition = isNotebookDrag(event)
-      ? pos === "before" || pos === "after" ? pos : "before"
-      : node.kind === "notebook" || !isSameLevelDoc()
-        ? "into"
-        : pos === "into" ? "before" : pos;
+    dropPosition = action;
     isDragOver = true;
+
+    if (action === "into" && hasChildren && isCollapsed) {
+      if (autoExpandTimer === null) {
+        autoExpandTimer = window.setTimeout(() => {
+          autoExpandTimer = null;
+          store.expandNode(node.nodeId);
+        }, 600);
+      }
+    } else {
+      clearAutoExpand();
+    }
   }
 
   function handleDragLeave() {
+    clearAutoExpand();
     isDragOver = false;
     dropPosition = null;
   }
 
   function handleDrop(event: DragEvent) {
-    event.preventDefault();
+    clearAutoExpand();
+    const ratio = pointerRatio(event);
     isDragOver = false;
-    const pos = dropPosition ?? "into";
     dropPosition = null;
 
-    if (node.kind === "notebook" && isNotebookDrag(event)) {
+    if (isNotebookDrag(event)) {
       const sourceId =
         store.draggingNotebookId || event.dataTransfer?.getData(NOTEBOOK_MIME);
       store.draggingNotebookId = null;
-      if (sourceId && sourceId !== node.notebookId) {
-        void store.reorderNotebookToTarget(
-          sourceId,
-          node.notebookId,
-          pos === "after" ? "after" : "before"
-        );
-      }
+      if (!sourceId) return;
+      const action = resolveTreeDropAction({
+        dragKind: "notebook",
+        sourceNotebookId: sourceId,
+        targetKind: node.kind === "notebook" ? "notebook" : "folder",
+        targetNotebookId: node.notebookId,
+        pointerRatio: ratio,
+      });
+      if (!action) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void store.reorderNotebookToTarget(
+        sourceId,
+        node.notebookId,
+        action === "after" ? "after" : "before"
+      );
       return;
     }
 
@@ -243,24 +308,33 @@
     store.draggingPayload = null;
     if (!payload) return;
 
-    if (node.kind !== "notebook" && node.docId && pos !== "into" && isSameLevelDoc(payload)) {
-      void store.reorderDocsToTarget(payload, node.docId, pos === "after" ? "after" : "before", true);
-    } else {
-      void store.moveDocsToTarget(payload, node.notebookId, node.path, node.docId);
-    }
-  }
-
-  function isSameLevelNotebookDoc(doc: DocItem, payload = store.draggingPayload): boolean {
-    if (!payload || (payload.extraDocIds && !Array.isArray(payload.extraDocIds))) return false;
-    const ids = [payload.docId, ...(payload.extraDocIds ?? [])];
-    return ids.every((id) => {
-      const dragged = store.treeData.docById.get(id);
-      return Boolean(
-        dragged &&
-          dragged.notebookId === doc.notebookId &&
-          dragged.parentDocId === null
-      );
+    const targetDoc =
+      node.kind === "folder" && node.docId
+        ? store.treeData.docById.get(node.docId)
+        : undefined;
+    const action = resolveTreeDropAction({
+      dragKind: "doc",
+      sourceDocs: getDraggedDocs(payload),
+      targetKind: node.kind === "notebook" ? "notebook" : "folder",
+      targetNotebookId: node.notebookId,
+      targetDoc,
+      pointerRatio: ratio,
     });
+    if (!action) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (action === "into") {
+      void store.moveDocsToTarget(
+        payload,
+        node.notebookId,
+        node.path,
+        node.kind === "notebook" ? undefined : node.docId
+      );
+    } else if (node.kind === "folder" && node.docId) {
+      void store.reorderDocsToTarget(payload, node.docId, action, true);
+    }
   }
 
   function handleSelectDoc(doc: DocItem, splitRight = false) {
@@ -275,19 +349,22 @@
 
   function handleDocDragStart(event: DragEvent, doc: DocItem) {
     if (store.isMobile) return;
+    const title = doc.title || store.t("untitledNote");
     const payload: DragPayload = {
       kind: "doc",
       docId: doc.id,
       notebookId: doc.notebookId,
       path: doc.path,
-      title: doc.title || store.t("untitledNote"),
+      title,
     };
     store.draggingPayload = payload;
     event.dataTransfer?.setData(DOC_MIME, JSON.stringify(payload));
+    event.dataTransfer?.setData("text/plain", title);
     if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
   }
 
   function handleDocDragEnd() {
+    clearAutoExpand();
     store.draggingPayload = null;
     dragOverDocId = null;
     dragOverDocPos = null;
@@ -300,18 +377,33 @@
     ) {
       return;
     }
-    if (store.draggingPayload && !isSameLevelNotebookDoc(doc)) {
+    const ratio = pointerRatio(event);
+    const action = store.draggingPayload
+      ? resolveTreeDropAction({
+          dragKind: "doc",
+          sourceDocs: getDraggedDocs(store.draggingPayload),
+          targetKind: "doc",
+          targetNotebookId: doc.notebookId,
+          targetDoc: doc,
+          pointerRatio: ratio,
+        })
+      : "into";
+
+    if (!action) {
+      if (dragOverDocId === doc.id) {
+        dragOverDocId = null;
+        dragOverDocPos = null;
+      }
       return;
     }
+
     event.preventDefault();
     event.stopPropagation();
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = "move";
     }
-    const el = event.currentTarget as HTMLElement;
-    const rect = el.getBoundingClientRect();
     dragOverDocId = doc.id;
-    dragOverDocPos = event.clientY - rect.top < rect.height / 2 ? "before" : "after";
+    dragOverDocPos = action;
   }
 
   function handleDocDragLeave(doc: DocItem) {
@@ -322,9 +414,7 @@
   }
 
   function handleDocDrop(event: DragEvent, doc: DocItem) {
-    event.preventDefault();
-    event.stopPropagation();
-    const pos = dragOverDocId === doc.id && dragOverDocPos ? dragOverDocPos : "after";
+    const ratio = pointerRatio(event);
     dragOverDocId = null;
     dragOverDocPos = null;
 
@@ -340,8 +430,26 @@
       }
     }
     store.draggingPayload = null;
-    if (!payload || !isSameLevelNotebookDoc(doc, payload)) return;
-    void store.reorderDocsToTarget(payload, doc.id, pos, true);
+    if (!payload) return;
+
+    const action = resolveTreeDropAction({
+      dragKind: "doc",
+      sourceDocs: getDraggedDocs(payload),
+      targetKind: "doc",
+      targetNotebookId: doc.notebookId,
+      targetDoc: doc,
+      pointerRatio: ratio,
+    });
+    if (!action) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (action === "into") {
+      void store.moveDocsToTarget(payload, doc.notebookId, doc.path, doc.id);
+    } else {
+      void store.reorderDocsToTarget(payload, doc.id, action, true);
+    }
   }
 </script>
 
@@ -349,7 +457,7 @@
   <div
     class="nn-tree-row"
     class:is-selected={isSelected}
-    class:is-drag-over={isDragOver}
+    class:is-drag-over={isDragOver && dropPosition === "into"}
     class:is-drop-before={dropPosition === "before"}
     class:is-drop-after={dropPosition === "after"}
     class:is-hidden-node={isHiddenNode}
@@ -425,7 +533,7 @@
       <span class="nn-hidden-pill">{store.t("hiddenTag")}</span>
     {/if}
 
-    {#if node.kind === "folder" && node.docId}
+    {#if !store.isMobile && node.kind === "folder" && node.docId}
       <button
         type="button"
         class="nn-folder-note-btn"
@@ -441,6 +549,20 @@
 
     {#if displayCountText}
       <span class="nn-count-badge">{displayCountText}</span>
+    {/if}
+
+    {#if store.isMobile}
+      <button
+        type="button"
+        class="nn-mobile-more-btn"
+        title={store.t("moreActions")}
+        aria-label={store.t("moreActions")}
+        onclick={handleContextMenu}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path fill="currentColor" d="M8 3.25a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Zm0 3.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Zm0 3.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Z" />
+        </svg>
+      </button>
     {/if}
   </div>
 
@@ -462,6 +584,7 @@
             class="nn-tree-row nn-tree-doc-row"
             class:is-selected={isDocSelected}
             class:is-hidden-node={isDocHidden}
+            class:is-drag-over={dragOverDocId === doc.id && dragOverDocPos === "into"}
             class:is-drop-before={dragOverDocId === doc.id && dragOverDocPos === "before"}
             class:is-drop-after={dragOverDocId === doc.id && dragOverDocPos === "after"}
             draggable={!store.isMobile}
@@ -508,6 +631,19 @@
             {/if}
             {#if store.config.showNoteCount && doc.subFileCount > 0}
               <span class="nn-count-badge">{doc.subFileCount}</span>
+            {/if}
+            {#if store.isMobile}
+              <button
+                type="button"
+                class="nn-mobile-more-btn"
+                title={store.t("moreActions")}
+                aria-label={store.t("moreActions")}
+                onclick={(e) => openDocContextMenu(store, doc, e)}
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path fill="currentColor" d="M8 3.25a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Zm0 3.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Zm0 3.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Z" />
+                </svg>
+              </button>
             {/if}
           </div>
         {/if}

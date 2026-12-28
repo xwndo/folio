@@ -337,5 +337,20 @@
   "batchDeleteDocs": "删除选中的 {count} 个文档",
   "confirmBatchDeleteTitle": "确认批量删除文档",
   "confirmBatchDeleteDesc": "确定要删除选中的 {count} 个文档（{titles}）及其子文档吗？思源会将其移入历史或回收站。",
-  "batchDeleteSuccess": "已删除 {count} 个文档"
+  "batchDeleteSuccess": "已删除 {count} 个文档",
+  "moveToFolder": "移动到…",
+  "copyToFolder": "复制到…",
+  "copySelectedToFolder": "复制到文件夹…",
+  "batchCopyToFolder": "将选中的 {count} 个文档复制到文件夹…",
+  "copyToFolderTitle": "复制到文件夹",
+  "copyToCurrentFolder": "复制到当前目录（创建副本）",
+  "copySuccess": "已复制「{title}」",
+  "batchCopySuccess": "已复制 {count} 个文档",
+  "copyFailed": "复制失败：{msg}",
+  "transferTargetCurrent": "当前位置",
+  "transferTargetBlocked": "不可移入",
+  "transferSingleMoveHint": "移动「{title}」",
+  "transferSingleCopyHint": "复制「{title}」",
+  "movingInProgress": "正在移动…",
+  "copyingInProgress": "正在复制…"
 }

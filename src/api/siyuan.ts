@@ -585,6 +585,21 @@ export async function importSYNotebook(file: File): Promise<void> {
   }
 }
 
+export interface FileTreeDuplicateResult {
+  id: string;
+  notebook: string;
+  path: string;
+  hPath: string;
+}
+
+export async function duplicateDoc(id: string): Promise<FileTreeDuplicateResult> {
+  return postKernel<FileTreeDuplicateResult>("/api/filetree/duplicateDoc", { id });
+}
+
+export async function duplicateDocTree(id: string): Promise<FileTreeDuplicateResult> {
+  return postKernel<FileTreeDuplicateResult>("/api/filetree/duplicateDocTree", { id });
+}
+
 export async function rebuildDataIndex(): Promise<void> {
   await postKernel("/api/system/rebuildDataIndex", {});
 }

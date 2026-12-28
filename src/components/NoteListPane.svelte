@@ -10,10 +10,12 @@
     openFolderNodeContextMenu,
     openMoveToFolderDialog,
     openSortMenu,
+    openTransferDialog,
     promptDeleteDoc,
     promptDeleteDocs,
     scrollChildIntoView,
   } from "../core/actions";
+  import { evaluateTransferTarget } from "../core/mapper";
   import { LIST_TOOLBAR_ICON_PATHS, UNIFORM_FOLDER_ICON_STYLES } from "../core/toolbarIcons";
   import type { NavigatorStore } from "../core/store.svelte";
   import type { DocItem, DragPayload } from "../core/types";
@@ -84,6 +86,40 @@
       !event.dataTransfer?.types.includes("application/x-siyuan-nn-doc")
     ) {
       return;
+    }
+    const scopeNode = store.currentScopeNode;
+    if (!scopeNode && !scopeDoc) return;
+    if (store.draggingPayload) {
+      const ids = [
+        store.draggingPayload.docId,
+        ...(Array.isArray(store.draggingPayload.extraDocIds)
+          ? store.draggingPayload.extraDocIds
+          : []),
+      ];
+      const sources = ids
+        .map((id) => store.treeData.docById.get(id))
+        .filter((d): d is NonNullable<typeof d> => Boolean(d));
+      const targetDocId = scopeNode
+        ? scopeNode.kind === "notebook"
+          ? undefined
+          : scopeNode.docId
+        : scopeDoc?.id;
+      const targetAncestors = targetDocId
+        ? (store.treeData.docById.get(targetDocId)?.ancestorIds ?? [])
+        : [];
+      const evaluation = evaluateTransferTarget(
+        sources,
+        {
+          notebookId: scopeNode ? scopeNode.notebookId : scopeDoc!.notebookId,
+          docId: targetDocId,
+          ancestorIds: targetAncestors,
+        },
+        "move"
+      );
+      if (!evaluation.allowed) {
+        isRootGroupDragOver = false;
+        return;
+      }
     }
     event.preventDefault();
     if (event.dataTransfer) {
@@ -356,6 +392,18 @@
             <path fill="currentColor" d="M1.75 3A1.75 1.75 0 0 0 0 4.75v6.5C0 12.216.784 13 1.75 13h12.5A1.75 1.75 0 0 0 16 11.25v-5.5A1.75 1.75 0 0 0 14.25 4H7.53a.25.25 0 0 1-.18-.076L6.428 3.07A1.75 1.75 0 0 0 5.19 2.55H1.75V3Z" />
           </svg>
           {store.t("moveSelectedToFolder")}
+        </button>
+        <button
+          type="button"
+          class="nn-selection-btn"
+          title={store.t("copySelectedToFolder")}
+          onclick={() => openTransferDialog(store, store.getSelectedDocs(), "copy")}
+        >
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path fill="currentColor" d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z" />
+            <path fill="currentColor" d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z" />
+          </svg>
+          {store.t("copySelectedToFolder")}
         </button>
         <button
           type="button"

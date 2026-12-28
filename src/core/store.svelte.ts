@@ -4,6 +4,8 @@ import { getActiveEditor, getFrontend, openMobileFileById, openTab, showMessage 
 import {
   createDocWithMd,
   createNotebook,
+  duplicateDoc,
+  duplicateDocTree,
   fetchAllDocsViaFileTree,
   fetchAllDocsViaSql,
   fetchDocMetaBatchViaSql,
@@ -38,6 +40,7 @@ import {
   getDateActivityMap,
   getDocClickModifier,
   getGroupedNotesForSelection,
+  getNotebookTreeEntries,
   getNotesForSelection,
   getWorkspaceName,
   groupNotesByDate,
@@ -50,6 +53,7 @@ import {
   reconcilePendingMoves,
   resolveDocSelection,
   resolveFolderAppearance,
+  resolveTargetChildPath,
   setCustomDocOrder,
   updateIalAttr,
   type PendingAttrOverride,
@@ -804,7 +808,7 @@ export class NavigatorStore {
     const ids = new Set<string>();
     const originalRows: RawDocRow[] = [];
     for (const row of this.rawRows) {
-      if (row.id === docId || row.path.startsWith(`${oldDir}/`)) {
+      if (row.id === docId || (row.box === root.box && row.path.startsWith(`${oldDir}/`))) {
         ids.add(row.id);
         originalRows.push(row);
       }
@@ -820,7 +824,6 @@ export class NavigatorStore {
     // pending move itself, so a late ws event cannot delete the relocated rows.
     for (const id of ids) this.recentMoveIds.set(id, now + 20000);
     this.rawRows = this.rawRows.filter((row) => !ids.has(row.id));
-    this.validateSelection(this.notebooks, this.rawRows);
   }
 
   /** Put the moved doc back at its real destination using the file-tree API (no SQLite lag). */
@@ -837,7 +840,7 @@ export class NavigatorStore {
     const rootRow = pending.originalRows.find((row) => row.id === docId);
     const rootFileName = rootRow?.path.split("/").pop() ?? `${docId}.sy`;
     const rootNewPath =
-      pathById.get(docId) ?? `${targetPath.replace(/\/$/, "")}/${rootFileName}`;
+      pathById.get(docId) ?? resolveTargetChildPath(targetPath, rootFileName);
     const newRows = buildOptimisticMoveRows(
       pending.originalRows,
       docId,
@@ -1088,7 +1091,7 @@ export class NavigatorStore {
         } else {
           this.selection = { kind: "all" };
         }
-      } else if (found.path !== sel.path) {
+      } else if (found.path !== sel.path || found.box !== sel.notebookId) {
         this.selection = {
           kind: sel.kind,
           notebookId: found.box,
@@ -2336,7 +2339,16 @@ export class NavigatorStore {
     // Keep the drop even when the kernel cannot immediately list the reordered directory.
     const parent = this.treeData.folderNodeById.get(target.parentDocId ?? "nb:" + target.notebookId);
     if (!parent) return;
-    const ids = parent.children.flatMap(n => n.docId && !sources.includes(n.docId) ? [n.docId] : []);
+    const sourceSet = new Set(sources);
+    const entries = getNotebookTreeEntries(
+      parent,
+      this.config.navSortBy,
+      this.config.showNotebookDocsInTree
+    );
+    const ids = entries.flatMap((entry) => {
+      const id = entry.kind === "folder" ? entry.node.docId : entry.doc.id;
+      return id && !sourceSet.has(id) ? [id] : [];
+    });
     const index = ids.indexOf(target.id);
     if (index < 0) return;
     ids.splice(index + Number(position === "after"), 0, ...sources);
@@ -2395,6 +2407,8 @@ export class NavigatorStore {
       if (fromTree) this.saveFolderDrop(targetDoc, [payload.docId], position);
       const files = await this.captureDocOrder(targetDoc.notebookId, targetFolderPath);
       if (needsRelocate) {
+        this.expandNode(`nb:${targetDoc.notebookId}`);
+        if (targetDoc.parentDocId) this.expandNode(targetDoc.parentDocId);
         this.finishLocalMove(
           payload.docId,
           targetDoc.notebookId,
@@ -2536,6 +2550,8 @@ export class NavigatorStore {
       if (fromTree) this.saveFolderDrop(targetDoc, sources.map(doc => doc.id), position);
       const files = await this.captureDocOrder(targetDoc.notebookId, targetFolderPath);
       if (relocate.length > 0) {
+        this.expandNode(`nb:${targetDoc.notebookId}`);
+        if (targetDoc.parentDocId) this.expandNode(targetDoc.parentDocId);
         const parentHpath = targetParent?.hpath ?? "";
         for (const doc of relocate) {
           this.finishLocalMove(
@@ -2600,14 +2616,15 @@ export class NavigatorStore {
     }
   }
 
-  /** Move the current multi-selection into a folder chosen in the picker dialog. */
-  async moveSelectedDocsTo(
+  /** Move explicit documents (from context menu or picker) into a folder or notebook root. */
+  async moveSpecificDocsTo(
+    docs: DocItem[],
     notebookId: string,
     targetPath: string,
     targetDocId?: string
   ): Promise<void> {
-    const ids = [...this.selectedDocIds];
-    const primary = ids.length ? this.treeData.docById.get(ids[0]) : undefined;
+    const uniqueIds = Array.from(new Set(docs.map((doc) => doc.id).filter(Boolean)));
+    const primary = uniqueIds.length ? this.treeData.docById.get(uniqueIds[0]) : undefined;
     if (!primary) return;
     const payload: DragPayload = {
       kind: "doc",
@@ -2615,8 +2632,176 @@ export class NavigatorStore {
       notebookId: primary.notebookId,
       path: primary.path,
       title: primary.title || this.t("untitledNote"),
-      extraDocIds: ids.slice(1),
+      extraDocIds: uniqueIds.length > 1 ? uniqueIds.slice(1) : undefined,
     };
+    const touchesSelection = uniqueIds.some((id) => this.selectedDocIds.includes(id));
     await this.moveDocsToTarget(payload, notebookId, targetPath, targetDocId);
+    if (touchesSelection && this.selectedDocIds.length > 0) {
+      this.clearDocSelection();
+    }
+  }
+
+  /** Move the current multi-selection into a folder chosen in the picker dialog. */
+  async moveSelectedDocsTo(
+    notebookId: string,
+    targetPath: string,
+    targetDocId?: string
+  ): Promise<void> {
+    await this.moveSpecificDocsTo(this.getSelectedDocs(), notebookId, targetPath, targetDocId);
+  }
+
+  /** Copy one or more documents (with subtrees) into a target folder or notebook root. */
+  async copyDocsToTarget(
+    docs: DocItem[],
+    targetNotebookId: string,
+    targetPath: string,
+    targetDocId?: string
+  ): Promise<number> {
+    const sources = filterTopLevelDeleteDocs(docs);
+    if (sources.length === 0) return 0;
+
+    // Snapshot existing parent->children relations before creating duplicates so
+    // the recursive fallback never traverses freshly created copies.
+    const childrenByParentId = new Map<string, DocItem[]>();
+    for (const doc of this.docs) {
+      if (!doc.parentDocId) continue;
+      const list = childrenByParentId.get(doc.parentDocId);
+      if (list) {
+        list.push(doc);
+      } else {
+        childrenByParentId.set(doc.parentDocId, [doc]);
+      }
+    }
+
+    const destParentId = targetDocId ?? null;
+    const destParentHpath = targetDocId
+      ? (this.treeData.docById.get(targetDocId)?.hpath ?? "").replace(/\/+$/, "")
+      : "";
+
+    const copySubtreeFallback = async (
+      src: DocItem,
+      destNb: string,
+      destPath: string,
+      parentId: string | null
+    ): Promise<{ id: string; notebook: string; path: string; hPath: string }> => {
+      const dup = await duplicateDoc(src.id);
+      const needsMove = !(src.notebookId === destNb && src.parentDocId === parentId);
+      let finalPath = dup.path;
+      if (needsMove) {
+        await moveDocs([dup.path], destNb, destPath);
+        finalPath = resolveTargetChildPath(destPath, `${dup.id}.sy`);
+      }
+      const children = childrenByParentId.get(src.id) ?? [];
+      for (const child of children) {
+        await copySubtreeFallback(child, destNb, finalPath, dup.id);
+      }
+      return { id: dup.id, notebook: destNb, path: finalPath, hPath: dup.hPath };
+    };
+
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const now = new Date();
+    const ts =
+      `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+      `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+
+    let copiedCount = 0;
+    let firstError: string | null = null;
+    const optimisticRows: RawDocRow[] = [];
+
+    for (const src of sources) {
+      try {
+        const needsMove = !(
+          src.notebookId === targetNotebookId && src.parentDocId === destParentId
+        );
+        let result: { id: string; notebook: string; path: string; hPath: string };
+
+        if (src.subFileCount > 0) {
+          try {
+            const dup = await duplicateDocTree(src.id);
+            let finalPath = dup.path;
+            if (needsMove) {
+              await moveDocs([dup.path], targetNotebookId, targetPath);
+              finalPath = resolveTargetChildPath(targetPath, `${dup.id}.sy`);
+            }
+            result = { id: dup.id, notebook: targetNotebookId, path: finalPath, hPath: dup.hPath };
+          } catch {
+            result = await copySubtreeFallback(
+              src,
+              targetNotebookId,
+              targetPath,
+              destParentId
+            );
+          }
+        } else {
+          const dup = await duplicateDoc(src.id);
+          let finalPath = dup.path;
+          if (needsMove) {
+            await moveDocs([dup.path], targetNotebookId, targetPath);
+            finalPath = resolveTargetChildPath(targetPath, `${dup.id}.sy`);
+          }
+          result = { id: dup.id, notebook: targetNotebookId, path: finalPath, hPath: dup.hPath };
+        }
+
+        const dupTitle =
+          (result.hPath || "").split("/").filter(Boolean).pop() || src.title;
+        const dupHpath = `${destParentHpath}/${dupTitle}`;
+        const ialParts = [`id="${result.id}"`];
+        if (src.isExplicitFolder) ialParts.push('custom-nn-folder="1"');
+        const optimisticRow: RawDocRow = {
+          id: result.id,
+          box: targetNotebookId,
+          path: result.path,
+          hpath: dupHpath,
+          content: dupTitle,
+          created: ts,
+          updated: ts,
+          ial: `{: ${ialParts.join(" ")}}`,
+        };
+        optimisticRows.push(optimisticRow);
+        this.pendingCreates.set(result.id, {
+          docId: result.id,
+          row: optimisticRow,
+          expiresAt: Date.now() + 20000,
+        });
+        copiedCount++;
+      } catch (err) {
+        if (!firstError) {
+          firstError = err instanceof Error ? err.message : String(err);
+        }
+      }
+    }
+
+    if (optimisticRows.length > 0) {
+      const existingIds = new Set(this.rawRows.map((r) => r.id));
+      const added = optimisticRows.filter((r) => !existingIds.has(r.id));
+      if (added.length > 0) {
+        this.rawRows = [...added, ...this.rawRows];
+      }
+    }
+
+    if (copiedCount > 0) {
+      this.expandNode(`nb:${targetNotebookId}`);
+      if (targetDocId) this.expandNode(targetDocId);
+      if (sources.some((s) => this.selectedDocIds.includes(s.id))) {
+        this.clearDocSelection();
+      }
+      if (sources.length === 1) {
+        showMessage(
+          this.t("copySuccess", { title: sources[0].title || this.t("untitledNote") }),
+          2500,
+          "info"
+        );
+      } else {
+        showMessage(this.t("batchCopySuccess", { count: copiedCount }), 2500, "info");
+      }
+      void this.refresh(true);
+      this.scheduleRefresh(900);
+    }
+
+    if (firstError) {
+      showMessage(this.t("copyFailed", { msg: firstError }), 5000, "error");
+    }
+
+    return copiedCount;
   }
 }

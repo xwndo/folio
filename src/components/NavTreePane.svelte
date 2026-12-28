@@ -398,6 +398,25 @@
                 <span class="nn-node-label" title={fav.name}>
                   {fav.name || store.t("untitledNote")}
                 </span>
+                {#if store.isMobile}
+                  <button
+                    type="button"
+                    class="nn-mobile-more-btn"
+                    title={store.t("moreActions")}
+                    aria-label={store.t("moreActions")}
+                    onclick={(e) => {
+                      if (fav.kind === "doc") {
+                        openDocContextMenu(store, fav.doc, e);
+                      } else {
+                        openFolderNodeContextMenu(store, fav.node, e);
+                      }
+                    }}
+                  >
+                    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                      <path fill="currentColor" d="M8 3.25a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Zm0 3.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Zm0 3.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5Z" />
+                    </svg>
+                  </button>
+                {/if}
               </div>
             {/each}
           </div>

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   applyPendingAttrOverrides,
+  bindMenuAction,
   buildDocItems,
   buildFileTreeDocRow,
   buildHybridTree,
@@ -13,6 +14,7 @@ import {
   countTextStats,
   decideSwipeTarget,
   escapeSqlString,
+  evaluateTransferTarget,
   extractFirstMarkdownImage,
   extractSiyuanDocId,
   extractTitleImgUrl,
@@ -45,6 +47,8 @@ import {
   resolveDocSelection,
   resolveFolderAppearance,
   resolveNativeMenuItems,
+  resolveTargetChildPath,
+  resolveTreeDropAction,
   shouldOpenNativeContextMenu,
   getScaledFontSizeByHeight,
   getToolbarHeight,
@@ -1484,9 +1488,9 @@ describe("filterBatchMoveIds", () => {
       .toEqual(["child", "other"]);
   });
 
-  it("drops sources that are descendants of the target", () => {
+  it("keeps descendants of the target so they can be promoted up or reordered next to a parent", () => {
     expect(filterBatchMoveIds(["other", "targetChild", "child"], "target", ancestors))
-      .toEqual(["other", "child"]);
+      .toEqual(["other", "targetChild", "child"]);
   });
 });
 
@@ -2206,5 +2210,215 @@ describe("filterTopLevelDeleteDocs & computeInsertedDocOrder", () => {
       b: 1,
       newDoc: 2,
     });
+  });
+});
+
+describe("resolveTreeDropAction", () => {
+  const folderA = { id: "folderA", notebookId: "nb1", parentDocId: null, ancestorIds: [] };
+  const folderB = { id: "folderB", notebookId: "nb1", parentDocId: null, ancestorIds: [] };
+  const childOfA = { id: "childA", notebookId: "nb1", parentDocId: "folderA", ancestorIds: ["folderA"] };
+  const grandChildOfA = {
+    id: "grandChildA",
+    notebookId: "nb1",
+    parentDocId: "childA",
+    ancestorIds: ["folderA", "childA"],
+  };
+  const docInNb2 = { id: "docNb2", notebookId: "nb2", parentDocId: null, ancestorIds: [] };
+
+  it("allows dropping a same-level item into a sibling folder in the middle band and reordering on edges", () => {
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [folderB],
+        targetKind: "folder",
+        targetNotebookId: "nb1",
+        targetDoc: folderA,
+        pointerRatio: 0.5,
+      })
+    ).toBe("into");
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [folderB],
+        targetKind: "folder",
+        targetNotebookId: "nb1",
+        targetDoc: folderA,
+        pointerRatio: 0.1,
+      })
+    ).toBe("before");
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [folderB],
+        targetKind: "folder",
+        targetNotebookId: "nb1",
+        targetDoc: folderA,
+        pointerRatio: 0.9,
+      })
+    ).toBe("after");
+  });
+
+  it("blocks cyclic drops onto self or descendants", () => {
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [folderA],
+        targetKind: "folder",
+        targetNotebookId: "nb1",
+        targetDoc: folderA,
+        pointerRatio: 0.5,
+      })
+    ).toBeNull();
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [folderA],
+        targetKind: "folder",
+        targetNotebookId: "nb1",
+        targetDoc: grandChildOfA,
+        pointerRatio: 0.5,
+      })
+    ).toBeNull();
+  });
+
+  it("handles notebook drag restrictions and doc-into-notebook root moves", () => {
+    expect(
+      resolveTreeDropAction({
+        dragKind: "notebook",
+        sourceNotebookId: "nb1",
+        targetKind: "folder",
+        targetNotebookId: "nb2",
+        pointerRatio: 0.5,
+      })
+    ).toBeNull();
+    expect(
+      resolveTreeDropAction({
+        dragKind: "notebook",
+        sourceNotebookId: "nb1",
+        targetKind: "notebook",
+        targetNotebookId: "nb2",
+        pointerRatio: 0.7,
+      })
+    ).toBe("after");
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [folderA],
+        targetKind: "notebook",
+        targetNotebookId: "nb1",
+        pointerRatio: 0.5,
+      })
+    ).toBeNull();
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [childOfA],
+        targetKind: "notebook",
+        targetNotebookId: "nb1",
+        pointerRatio: 0.5,
+      })
+    ).toBe("into");
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [docInNb2],
+        targetKind: "notebook",
+        targetNotebookId: "nb1",
+        pointerRatio: 0.5,
+      })
+    ).toBe("into");
+  });
+
+  it("supports dropping a direct child onto its parent edge to pull it out and dropping into a root doc", () => {
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [childOfA],
+        targetKind: "folder",
+        targetNotebookId: "nb1",
+        targetDoc: folderA,
+        pointerRatio: 0.4,
+      })
+    ).toBe("before");
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [childOfA],
+        targetKind: "folder",
+        targetNotebookId: "nb1",
+        targetDoc: folderA,
+        pointerRatio: 0.6,
+      })
+    ).toBe("after");
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [docInNb2],
+        targetKind: "doc",
+        targetNotebookId: "nb1",
+        targetDoc: folderB,
+        pointerRatio: 0.5,
+      })
+    ).toBe("into");
+    expect(
+      resolveTreeDropAction({
+        dragKind: "doc",
+        sourceDocs: [grandChildOfA],
+        targetKind: "folder",
+        targetNotebookId: "nb1",
+        targetDoc: folderA,
+        pointerRatio: 0.5,
+      })
+    ).toBe("into");
+  });
+});
+
+describe("evaluateTransferTarget & resolveTargetChildPath & bindMenuAction", () => {
+  const rootFolder = { id: "root", notebookId: "nb1", parentDocId: null, ancestorIds: [] };
+  const childFolder = { id: "child", notebookId: "nb1", parentDocId: "root", ancestorIds: ["root"] };
+  const otherFolder = { id: "other", notebookId: "nb2", parentDocId: null, ancestorIds: [] };
+
+  it("evaluates move vs copy transfer targets and explains disabled reasons", () => {
+    expect(evaluateTransferTarget([rootFolder], { notebookId: "nb1", docId: "root", ancestorIds: [] }, "move")).toEqual({
+      allowed: false,
+      isCurrentParent: false,
+      reason: "self",
+    });
+    expect(evaluateTransferTarget([rootFolder], { notebookId: "nb1", docId: "child", ancestorIds: ["root"] }, "move")).toEqual({
+      allowed: false,
+      isCurrentParent: false,
+      reason: "descendant",
+    });
+    expect(evaluateTransferTarget([childFolder], { notebookId: "nb1", docId: "root", ancestorIds: [] }, "move")).toEqual({
+      allowed: false,
+      isCurrentParent: true,
+      reason: "sameParent",
+    });
+    expect(evaluateTransferTarget([childFolder], { notebookId: "nb1", docId: "root", ancestorIds: [] }, "copy")).toEqual({
+      allowed: true,
+      isCurrentParent: true,
+    });
+    expect(evaluateTransferTarget([rootFolder], { notebookId: "nb2", docId: "other", ancestorIds: [] }, "move")).toEqual({
+      allowed: true,
+      isCurrentParent: false,
+    });
+  });
+
+  it("resolves destination child paths cleanly without leaving .sy/ in parent segments", () => {
+    expect(resolveTargetChildPath("/", "abc.sy")).toBe("/abc.sy");
+    expect(resolveTargetChildPath("/parent.sy", "child.sy")).toBe("/parent/child.sy");
+    expect(resolveTargetChildPath("/a/b.sy", "/c.sy")).toBe("/a/b/c.sy");
+  });
+
+  it("closes menu before running action and never leaks truthy return values", () => {
+    const order: string[] = [];
+    const menu = { close: () => order.push("close") };
+    const handler = bindMenuAction(menu, () => {
+      order.push("action");
+      return true;
+    });
+    const ret = handler();
+    expect(ret).toBeUndefined();
+    expect(order).toEqual(["close", "action"]);
   });
 });
